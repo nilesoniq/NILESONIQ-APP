@@ -979,7 +979,7 @@ jobs:
                                   if(comments==null||comments.length()==0)panel.addView(label("No comments yet. Start the conversation.",13,muted,false));
                                   else for(int i=0;i<comments.length();i++){
                                       JSONObject c=comments.optJSONObject(i);if(c==null)continue;
-                                      LinearLayout bubble=column();bubble.setPadding(dp(10),dp(9),dp(10),dp(9));bubble.setBackground(rounded(panel,12,border));
+                                      LinearLayout bubble=column();bubble.setPadding(dp(10),dp(9),dp(10),dp(9));bubble.setBackground(rounded(this.panel,12,border));
                                       bubble.addView(label(c.optString("author_name","Listener"),12,orange,true));
                                       bubble.addView(label(c.optString("comment",""),13,white,false));
                                       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);bp.bottomMargin=dp(7);panel.addView(bubble,bp);
@@ -1432,7 +1432,7 @@ jobs:
                   java.util.Collections.sort(ranked, (a, b) -> Long.compare(Math.max(0, firstLong(b, "plays", "total_plays", "play_count")), Math.max(0, firstLong(a, "plays", "total_plays", "play_count"))));
                   final java.util.ArrayList<JSONObject> topSongs = new java.util.ArrayList<>(ranked.subList(0, Math.min(7, ranked.size())));
                   LinearLayout panel = column();
-                  panel.setBackground(rounded(panel, 16, border)); panel.setElevation(dp(2)); panel.setPadding(dp(15), dp(14), dp(15), dp(14));
+                  panel.setBackground(rounded(this.panel, 16, border)); panel.setElevation(dp(2)); panel.setPadding(dp(15), dp(14), dp(15), dp(14));
                   panel.addView(label("Plays by Song", 17, white, true)); gap(panel, 5);
                   panel.addView(label("Top 7 songs · real play totals returned by the API", 11, muted, false));
                   View graph = new View(this) {
