@@ -144,8 +144,8 @@ jobs:
                   applicationId 'com.nilesoniq.app'
                   minSdk 23
                   targetSdk 34
-                  versionCode 6
-                  versionName '1.5'
+                  versionCode 7
+                  versionName '1.6'
               }
 
               compileOptions {
@@ -174,14 +174,14 @@ jobs:
 
           cat > app/src/main/res/values/styles.xml <<'EOF'
           <resources>
-              <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+              <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
                   <item name="android:fontFamily">sans</item>
                   <item name="android:colorAccent">#FF7A00</item>
-                  <item name="android:statusBarColor">#FFFFFF</item>
-                  <item name="android:navigationBarColor">#FFFFFF</item>
-                  <item name="android:windowLightStatusBar">true</item>
-                  <item name="android:windowLightNavigationBar">true</item>
-                  <item name="android:windowBackground">#FFFFFF</item>
+                  <item name="android:statusBarColor">#0C0D11</item>
+                  <item name="android:navigationBarColor">#0C0D11</item>
+                  <item name="android:windowLightStatusBar">false</item>
+                  <item name="android:windowLightNavigationBar">false</item>
+                  <item name="android:windowBackground">#0C0D11</item>
               </style>
           </resources>
           EOF
@@ -258,13 +258,13 @@ jobs:
               private static final String PREFS = "nilesoniq_session";
               private static final String COOKIE_KEY = "session_cookie";
 
-              // NileSoniQ light theme: white surfaces, orange highlights and readable text.
-              private final int bg = Color.rgb(248,247,245);
-              private final int panel = Color.rgb(255,255,255);
-              private final int orange = Color.rgb(244,119,0);
-              private final int white = Color.rgb(32,33,42);
-              private final int muted = Color.rgb(105,105,105);
-              private final int border = Color.rgb(233,231,228);
+              // NileSoniQ premium dark theme: deep charcoal surfaces with signature orange accents.
+              private final int bg = Color.rgb(12,13,17);
+              private final int panel = Color.rgb(25,27,33);
+              private final int orange = Color.rgb(255,122,0);
+              private final int white = Color.rgb(245,246,248);
+              private final int muted = Color.rgb(160,164,174);
+              private final int border = Color.rgb(48,51,60);
 
               private LinearLayout root, content;
               private LinearLayout songResults, genreFilterBar;
@@ -306,12 +306,9 @@ jobs:
               @Override
               public void onCreate(Bundle state) {
                   super.onCreate(state);
-                  getWindow().setStatusBarColor(Color.WHITE);
-                  getWindow().setNavigationBarColor(Color.WHITE);
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
-                      View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                  );
+                  getWindow().setStatusBarColor(bg);
+                  getWindow().setNavigationBarColor(bg);
+                  getWindow().getDecorView().setSystemUiVisibility(0);
                   screen("Home");
                   checkSession();
               }
@@ -422,7 +419,7 @@ jobs:
                   tab = name;
                   root = column();
                   root.setBackgroundColor(bg);
-                  root.setPadding(dp(18),dp(14),dp(18),dp(8));
+                  root.setPadding(dp(18),dp(12),dp(18),dp(7));
 
                   LinearLayout header = new LinearLayout(this);
                   header.setGravity(Gravity.CENTER_VERTICAL);
@@ -454,13 +451,21 @@ jobs:
 
                   LinearLayout nav = new LinearLayout(this);
                   nav.setGravity(Gravity.CENTER);
-                  nav.setBackground(rounded(Color.WHITE,16,border));
+                  nav.setBackground(rounded(panel,16,border));
                   nav.setElevation(dp(3));
                   String[] names = {"Home","Discover","Player","Community","Profile"};
-                  for (String n : names) {
-                      TextView item = label(n,10,n.equals(tab)?orange:muted,true);
+                  String[] symbols = {"⌂","⌕","▶","◎","●"};
+                  for (int i=0;i<names.length;i++) {
+                      final String n = names[i];
+                      LinearLayout item = column();
                       item.setGravity(Gravity.CENTER);
-                      item.setPadding(dp(2),dp(12),dp(2),dp(12));
+                      item.setPadding(dp(2),dp(9),dp(2),dp(8));
+                      TextView glyph = label(symbols[i],20,n.equals(tab)?orange:muted,true);
+                      glyph.setGravity(Gravity.CENTER);
+                      item.addView(glyph);
+                      TextView caption = label(n,10,n.equals(tab)?orange:muted,true);
+                      caption.setGravity(Gravity.CENTER);
+                      item.addView(caption);
                       item.setOnClickListener(v -> screen(n));
                       nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));
                   }
@@ -487,7 +492,7 @@ jobs:
 
               private void card(String h, String sub) {
                   LinearLayout box = column();
-                  box.setBackground(rounded(Color.WHITE,16,border));
+                  box.setBackground(rounded(panel,16,border));
                   box.setElevation(dp(2));
                   box.setPadding(dp(15),dp(14),dp(15),dp(14));
                   box.addView(label(h,17,white,true));
@@ -524,7 +529,7 @@ jobs:
                   e.setTextSize(15);
                   e.setInputType(type);
                   e.setPadding(dp(12),dp(8),dp(12),dp(8));
-                  e.setBackground(rounded(Color.WHITE,12,border));
+                  e.setBackground(rounded(panel,12,border));
                   LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1,dp(52));
                   p.bottomMargin = dp(10);
                   content.addView(e,p);
@@ -532,10 +537,38 @@ jobs:
               }
 
               private void home() {
-                  // Reference-matched music home: wordmark in the shared app header,
-                  // search, three wide tabs, and white rounded song cards.
-                  content.addView(label("Search songs, artists, albums...",14,muted,false));
-                  EditText search = field("⌕  Search songs, artists, albums...",InputType.TYPE_CLASS_TEXT);
+                  // Premium native music home: editorial greeting, featured discovery panel,
+                  // persistent search and the existing live catalogue/category controls.
+                  content.addView(label("AFRICAN MUSIC • ALL IN ONE PLACE",10,orange,true));
+                  gap(content,7);
+                  TextView welcome = label("Discover your\nnext favourite.",29,white,true);
+                  welcome.setLineSpacing(dp(1),1.0f);
+                  content.addView(welcome);
+                  gap(content,14);
+                  LinearLayout feature = column();
+                  feature.setPadding(dp(18),dp(18),dp(18),dp(18));
+                  GradientDrawable featureBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                      new int[]{Color.rgb(77,39,15),Color.rgb(35,25,22),Color.rgb(25,27,33)});
+                  featureBg.setCornerRadius(dp(20));
+                  feature.setBackground(featureBg);
+                  feature.addView(label("YOUR SOUNDTRACK STARTS HERE",10,Color.rgb(255,190,130),true));
+                  gap(feature,8);
+                  feature.addView(label("Discover music from Uganda and across Africa.",18,Color.WHITE,true));
+                  gap(feature,6);
+                  feature.addView(label("Stream new releases, find rising artists and support the music you love.",12,Color.rgb(232,220,210),false));
+                  Button explore = new Button(this);
+                  explore.setText("Explore music  →");
+                  explore.setAllCaps(false);
+                  explore.setTextColor(Color.WHITE);
+                  explore.setBackgroundTintList(android.content.res.ColorStateList.valueOf(orange));
+                  LinearLayout.LayoutParams exploreP = new LinearLayout.LayoutParams(-2,dp(44));
+                  exploreP.topMargin = dp(14);
+                  feature.addView(explore,exploreP);
+                  explore.setOnClickListener(v -> screen("Discover"));
+                  LinearLayout.LayoutParams featureP = new LinearLayout.LayoutParams(-1,-2);
+                  featureP.bottomMargin = dp(18);
+                  content.addView(feature,featureP);
+                  EditText search = field("⌕  Search songs, artists and albums",InputType.TYPE_CLASS_TEXT);
                   search.addTextChangedListener(new TextWatcher() {
                       @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                       @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderSongs(); }
@@ -547,16 +580,16 @@ jobs:
                   LinearLayout categories = new LinearLayout(this);
                   categories.setOrientation(LinearLayout.HORIZONTAL);
                   categories.setGravity(Gravity.CENTER_VERTICAL);
-                  categories.setBackground(rounded(Color.rgb(224,224,224),12,Color.TRANSPARENT));
+                  categories.setBackground(rounded(panel,14,border));
                   String[] categoryNames = {"New Releases", "Top Charts", "Trending"};
                   for (String category : categoryNames) {
                       boolean selected = category.equals(homeCategory);
                       LinearLayout tabCell = column();
                       tabCell.setGravity(Gravity.CENTER);
                       tabCell.setPadding(dp(5),dp(12),dp(5),dp(12));
-                      tabCell.setBackground(rounded(selected ? Color.WHITE : Color.rgb(224,224,224),10,
-                          selected ? border : Color.TRANSPARENT));
-                      TextView tabLabel = label(category,12,selected?orange:Color.rgb(35,35,35),true);
+                      tabCell.setBackground(rounded(selected ? Color.rgb(54,39,27) : panel,12,
+                          selected ? orange : Color.TRANSPARENT));
+                      TextView tabLabel = label(category,12,selected?orange:muted,true);
                       tabLabel.setGravity(Gravity.CENTER);
                       tabCell.addView(tabLabel);
                       if (selected) {
@@ -579,8 +612,8 @@ jobs:
 
                   String sectionTitle = "Top Charts".equals(homeCategory) ? "Top Charts" :
                       ("Trending".equals(homeCategory) ? "Trending" : "New Releases");
-                  content.addView(label(sectionTitle,20,white,true));
-                  gap(content,5);
+                  content.addView(label(sectionTitle,21,white,true));
+                  gap(content,7);
                   String categoryNote = "Trending".equals(homeCategory)
                       ? "Recent releases prioritized • based on available song dates and recorded plays"
                       : ("Top Charts".equals(homeCategory)
@@ -680,7 +713,7 @@ jobs:
                                   String songArtist = song.optString("artist", "Unknown artist");
                                   LinearLayout row = column();
                                   row.setPadding(dp(13), dp(12), dp(13), dp(12));
-                                  row.setBackground(rounded(Color.WHITE, 14, border));
+                                  row.setBackground(rounded(panel, 14, border));
                                   row.addView(label(songTitle, 16, white, true));
                                   gap(row, 4);
                                   row.addView(label(songArtist + " · " + song.optString("genre", "Music"), 12, muted, false));
@@ -720,7 +753,7 @@ jobs:
                           if(posts.length()==0){feed.addView(label("No artist posts yet. Be the first to share an update.",13,muted,false));return;}
                           for(int i=0;i<posts.length();i++){
                               JSONObject post=posts.optJSONObject(i); if(post==null)continue;
-                              LinearLayout item=column();item.setPadding(dp(14),dp(13),dp(14),dp(13));item.setBackground(rounded(Color.WHITE,16,border));
+                              LinearLayout item=column();item.setPadding(dp(14),dp(13),dp(14),dp(13));item.setBackground(rounded(panel,16,border));
                               String avatar=post.optString("avatar_url",""); if(!avatar.isEmpty())addRemoteAvatar(item,avatar,dp(46));
                               TextView author=label(post.optString("artist_name","NileSoniQ Artist"),15,white,true);item.addView(author);
                               String when=post.optString("created_at","");if(!when.isEmpty())item.addView(label(when,10,muted,false));
@@ -752,7 +785,7 @@ jobs:
                       if(isFinishing())return;list.removeAllViews();
                       if(posts.length()==0){list.addView(label("You have not published any Community posts yet.",13,muted,false));return;}
                       for(int i=0;i<posts.length();i++){JSONObject post=posts.optJSONObject(i);if(post==null)continue;
-                          LinearLayout card=column();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(rounded(Color.WHITE,15,border));
+                          LinearLayout card=column();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(rounded(panel,15,border));
                           String body=post.optString("content","");if(!body.isEmpty())card.addView(label(body,14,white,false));
                           String image=post.optString("image_url","");if(!image.isEmpty())addRemoteImage(card,image,dp(180));
                           card.addView(label(post.optString("created_at",""),10,muted,false));
@@ -946,7 +979,7 @@ jobs:
                                   if(comments==null||comments.length()==0)panel.addView(label("No comments yet. Start the conversation.",13,muted,false));
                                   else for(int i=0;i<comments.length();i++){
                                       JSONObject c=comments.optJSONObject(i);if(c==null)continue;
-                                      LinearLayout bubble=column();bubble.setPadding(dp(10),dp(9),dp(10),dp(9));bubble.setBackground(rounded(Color.WHITE,12,border));
+                                      LinearLayout bubble=column();bubble.setPadding(dp(10),dp(9),dp(10),dp(9));bubble.setBackground(rounded(panel,12,border));
                                       bubble.addView(label(c.optString("author_name","Listener"),12,orange,true));
                                       bubble.addView(label(c.optString("comment",""),13,white,false));
                                       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);bp.bottomMargin=dp(7);panel.addView(bubble,bp);
@@ -1064,7 +1097,7 @@ jobs:
                           for(int n=0;n<2&&n<total;n++){
                               int index=(discoverArtistOffset+n)%total;
                               JSONObject a=cachedFeaturedArtists.optJSONObject(index);if(a==null)continue;
-                              LinearLayout row=column();row.setGravity(Gravity.CENTER);row.setPadding(dp(13),dp(12),dp(13),dp(12));row.setBackground(rounded(Color.WHITE,18,border));row.setClickable(true);row.setFocusable(true);
+                              LinearLayout row=column();row.setGravity(Gravity.CENTER);row.setPadding(dp(13),dp(12),dp(13),dp(12));row.setBackground(rounded(panel,18,border));row.setClickable(true);row.setFocusable(true);
                               String avatar=artistAvatarUrl(a);
                               if(!avatar.isEmpty())addRemoteAvatar(row,avatar,dp(82));
                               else {TextView initials=label("♫",27,orange,true);initials.setGravity(Gravity.CENTER);initials.setBackground(circleDrawable(Color.rgb(255,235,220)));row.addView(initials,new LinearLayout.LayoutParams(dp(82),dp(82)));loadArtistAvatarFallback(a,initials,row);}
@@ -1316,7 +1349,7 @@ jobs:
               private void addArtistProfile(String artistName, String email) {
                   LinearLayout box = new LinearLayout(this);
                   box.setGravity(Gravity.CENTER_VERTICAL);
-                  box.setBackground(rounded(Color.WHITE,18,border));
+                  box.setBackground(rounded(panel,18,border));
                   box.setPadding(dp(15),dp(15),dp(15),dp(15));
                   ImageView avatar = new ImageView(this);
                   avatar.setImageDrawable(null);
@@ -1399,7 +1432,7 @@ jobs:
                   java.util.Collections.sort(ranked, (a, b) -> Long.compare(Math.max(0, firstLong(b, "plays", "total_plays", "play_count")), Math.max(0, firstLong(a, "plays", "total_plays", "play_count"))));
                   final java.util.ArrayList<JSONObject> topSongs = new java.util.ArrayList<>(ranked.subList(0, Math.min(7, ranked.size())));
                   LinearLayout panel = column();
-                  panel.setBackground(rounded(Color.WHITE, 16, border)); panel.setElevation(dp(2)); panel.setPadding(dp(15), dp(14), dp(15), dp(14));
+                  panel.setBackground(rounded(panel, 16, border)); panel.setElevation(dp(2)); panel.setPadding(dp(15), dp(14), dp(15), dp(14));
                   panel.addView(label("Plays by Song", 17, white, true)); gap(panel, 5);
                   panel.addView(label("Top 7 songs · real play totals returned by the API", 11, muted, false));
                   View graph = new View(this) {
@@ -1457,7 +1490,7 @@ jobs:
                   content.addView(locationInput); gap(content,12);
 
                   LinearLayout photoBox = column();
-                  photoBox.setBackground(rounded(Color.WHITE,16,border));
+                  photoBox.setBackground(rounded(panel,16,border));
                   photoBox.setPadding(dp(14),dp(14),dp(14),dp(14));
                   photoBox.addView(label("Artist profile picture",16,white,true));
                   gap(photoBox,8);
@@ -1720,7 +1753,7 @@ jobs:
                           topActionsParams.bottomMargin = dp(12);
                           content.addView(topActions, topActionsParams);
                           LinearLayout verification = column();
-                          verification.setBackground(rounded(Color.WHITE,14,border));
+                          verification.setBackground(rounded(panel,14,border));
                           verification.setPadding(dp(14),dp(12),dp(14),dp(12));
                           verification.addView(label("★  Upgrade Your Artist Package",15,white,true));
                           gap(verification,4);
@@ -1752,7 +1785,7 @@ jobs:
                           content.addView(stats,statsParams);
                           // Earnings performance panel styled after the supplied artist dashboard reference.
                           LinearLayout chartPanel = column();
-                          chartPanel.setBackground(rounded(Color.WHITE,16,border));
+                          chartPanel.setBackground(rounded(panel,16,border));
                           chartPanel.setElevation(dp(2));
                           chartPanel.setPadding(dp(15),dp(14),dp(15),dp(14));
                           LinearLayout chartTitleRow = new LinearLayout(this);
@@ -1793,7 +1826,7 @@ jobs:
 
                           // Recent Transactions lists actual payout and withdrawal records, never song rows.
                           LinearLayout recentPanel = column();
-                          recentPanel.setBackground(rounded(Color.WHITE,16,border));
+                          recentPanel.setBackground(rounded(panel,16,border));
                           recentPanel.setElevation(dp(2));
                           recentPanel.setPadding(dp(15),dp(14),dp(15),dp(8));
                           LinearLayout recentHeading = new LinearLayout(this);
@@ -2674,12 +2707,12 @@ jobs:
                       LinearLayout row = new LinearLayout(this);
                       row.setOrientation(LinearLayout.HORIZONTAL);
                       row.setGravity(Gravity.CENTER_VERTICAL);
-                      row.setBackground(rounded(Color.WHITE,18,border));
+                      row.setBackground(rounded(panel,18,border));
                       row.setElevation(dp(2));
                       row.setPadding(dp(12),dp(12),dp(12),dp(12));
 
                       FrameLayout coverWrap = new FrameLayout(this);
-                      coverWrap.setBackground(rounded(Color.rgb(255,224,194),12,Color.TRANSPARENT));
+                      coverWrap.setBackground(rounded(Color.rgb(66,42,27),14,Color.TRANSPARENT));
                       TextView coverFallback = label("♫",27,orange,true);
                       coverFallback.setGravity(Gravity.CENTER);
                       coverWrap.addView(coverFallback,new FrameLayout.LayoutParams(dp(76),dp(76)));
