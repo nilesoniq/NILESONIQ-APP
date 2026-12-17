@@ -144,8 +144,8 @@ jobs:
                   applicationId 'com.nilesoniq.app'
                   minSdk 23
                   targetSdk 34
-                  versionCode 7
-                  versionName '1.6'
+                  versionCode 8
+                  versionName '1.7'
               }
 
               compileOptions {
@@ -211,6 +211,7 @@ jobs:
           package com.nilesoniq.app;
 
           import android.app.Activity;
+          import android.app.DownloadManager;
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
@@ -231,6 +232,9 @@ jobs:
           import android.view.Gravity;
           import android.view.View;
           import android.view.ViewGroup;
+          import android.view.animation.Animation;
+          import android.view.animation.LinearInterpolator;
+          import android.view.animation.RotateAnimation;
           import android.widget.Button;
           import android.widget.CheckBox;
           import android.widget.ImageView;
@@ -249,6 +253,7 @@ jobs:
           import java.io.OutputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.io.File;
           import java.util.LinkedHashSet;
           import java.util.Locale;
           import java.util.Set;
@@ -278,6 +283,10 @@ jobs:
               private MediaPlayer player;
               private String title = "", artist = "", audioUrl = "";
               private boolean playing = false, preparing = false;
+              private String currentCoverUrl = "";
+              private ImageView playerAlbumArt;
+              private Animation albumRotation;
+              private static final String OFFLINE_SONGS_KEY = "offline_songs_v1";
               private int token = 0;
               private JSONObject signedInUser;
               private JSONObject signedInAdmin;
@@ -669,23 +678,159 @@ jobs:
               }
 
               private void playerScreen() {
-                  heading("Music player", "Choose a song below or control your current playback.");
+                  heading("Now Playing", "Your music, beautifully presented.");
+                  LinearLayout playerPanel = column();
+                  playerPanel.setGravity(Gravity.CENTER_HORIZONTAL);
+                  playerPanel.setPadding(dp(14),dp(18),dp(14),dp(18));
+                  playerPanel.setBackground(rounded(panel,20,border));
+                  playerAlbumArt = new ImageView(this);
+                  makeCircular(playerAlbumArt, Color.rgb(55,43,34));
+                  playerAlbumArt.setImageResource(android.R.drawable.ic_media_play);
+                  LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(dp(238),dp(238));
+                  artParams.bottomMargin = dp(20);
+                  playerPanel.addView(playerAlbumArt,artParams);
+                  if (!currentCoverUrl.isEmpty()) loadRemoteBitmap(playerAlbumArt,currentCoverUrl,"covers");
+                  if (playing) startAlbumRotation();
+                  else playerAlbumArt.clearAnimation();
+                  TextView nowTitle = label(title.isEmpty()?"Choose a song to begin":title,21,white,true);
+                  nowTitle.setGravity(Gravity.CENTER);
+                  playerPanel.addView(nowTitle);
+                  gap(playerPanel,6);
+                  TextView nowArtist = label(artist.isEmpty()?"NileSoniQ":artist,14,muted,false);
+                  nowArtist.setGravity(Gravity.CENTER);
+                  playerPanel.addView(nowArtist);
+                  gap(playerPanel,18);
+                  LinearLayout controls = new LinearLayout(this);
+                  controls.setGravity(Gravity.CENTER);
+                  Button playPause = new Button(this);
+                  playPause.setText(preparing?"Preparing…":playing?"Ⅱ  Pause":"▶  Play");
+                  playPause.setAllCaps(false);
+                  playPause.setTextColor(Color.WHITE);
+                  playPause.setBackgroundTintList(android.content.res.ColorStateList.valueOf(orange));
+                  controls.addView(playPause,new LinearLayout.LayoutParams(dp(150),dp(48)));
+                  playPause.setOnClickListener(v -> toggle());
+                  playerPanel.addView(controls);
                   if (!audioUrl.isEmpty()) {
-                      card(title.isEmpty() ? "Now playing" : title,
-                          (artist.isEmpty() ? "NileSoniQ" : artist) +
-                          (preparing ? "\nPreparing audio…" : playing ? "\nPlaying now" : "\nPaused"));
-                      action(preparing ? "Preparing audio…" : playing ? "Pause playback" : "Play / Resume",
-                          this::toggle);
-                      action("Stop playback", this::stopPlayback);
-                  } else {
-                      card("Nothing playing yet", "Select any approved song below to start listening.");
+                      TextView status = label(preparing?"Connecting to audio…":playing?"NOW PLAYING":"PAUSED",10,orange,true);
+                      status.setGravity(Gravity.CENTER);
+                      gap(playerPanel,12);
+                      playerPanel.addView(status);
                   }
-
-                  action("Refresh song list", this::loadPlayerSongs);
+                  LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(-1,-2);
+                  panelParams.bottomMargin = dp(18);
+                  content.addView(playerPanel,panelParams);
+                  TextView libraryTitle = label("Your music",19,white,true);
+                  content.addView(libraryTitle);
+                  gap(content,8);
                   LinearLayout results = column();
                   content.addView(results);
-                  results.addView(label("Loading approved songs…", 14, muted, false));
+                  results.addView(label("Loading music…",12,muted,false));
                   loadPlayerSongsInto(results);
+                  action("Offline downloads",this::showOfflineSongs);
+              }
+
+              private void startAlbumRotation() {
+                  if (playerAlbumArt == null) return;
+                  if (albumRotation == null) {
+                      RotateAnimation rotate = new RotateAnimation(0f,360f,Animation.RELATIVE_TO_SELF,0.5f,Animation.RELATIVE_TO_SELF,0.5f);
+                      rotate.setDuration(14000);
+                      rotate.setInterpolator(new LinearInterpolator());
+                      rotate.setRepeatCount(Animation.INFINITE);
+                      albumRotation = rotate;
+                  }
+                  playerAlbumArt.startAnimation(albumRotation);
+              }
+
+              private void showOfflineSongs() {
+                  content.removeAllViews();
+                  heading("Offline downloads", "Songs saved on this device can play without internet.");
+                  JSONArray saved = getOfflineSongs();
+                  int shown = 0;
+                  for (int i=0;i<saved.length();i++) {
+                      JSONObject song = saved.optJSONObject(i);
+                      if (song == null) continue;
+                      File file = new File(song.optString("path",""));
+                      if (!file.exists() || file.length()==0 || !isDownloadComplete(song)) continue;
+                      shown++;
+                      LinearLayout row = column();
+                      row.setPadding(dp(13),dp(12),dp(13),dp(12));
+                      row.setBackground(rounded(panel,14,border));
+                      row.addView(label(song.optString("title","Downloaded song"),15,white,true));
+                      row.addView(label(song.optString("artist","Unknown artist")+" · Available offline",12,muted,false));
+                      actionIn(row,"▶  Play offline",()->playSong(song));
+                      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(9); content.addView(row,rp);
+                  }
+                  if (shown==0) card("No offline songs yet","Open the Player tab while online and tap Download on a song to save it here.");
+                  action("Back to Player",()->screen("Player"));
+              }
+
+              private void actionIn(LinearLayout parent,String text,Runnable run) {
+                  Button button = new Button(this); button.setText(text); button.setAllCaps(false);
+                  button.setOnClickListener(v->run.run());
+                  parent.addView(button,new LinearLayout.LayoutParams(-1,dp(44)));
+              }
+
+              private JSONArray getOfflineSongs() {
+                  try { return new JSONArray(prefs().getString(OFFLINE_SONGS_KEY,"[]")); }
+                  catch(Exception ignored) { return new JSONArray(); }
+              }
+
+              private boolean isDownloadComplete(JSONObject song) {
+                  long downloadId = song == null ? -1L : song.optLong("download_id",-1L);
+                  if (downloadId < 0) return false;
+                  try {
+                      DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                      DownloadManager.Query query=new DownloadManager.Query();
+                      query.setFilterById(downloadId);
+                      android.database.Cursor cursor=manager.query(query);
+                      if(cursor==null) return false;
+                      try {
+                          if(!cursor.moveToFirst()) return false;
+                          int status=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                          return status==DownloadManager.STATUS_SUCCESSFUL;
+                      } finally { cursor.close(); }
+                  } catch(Exception e) { Log.w("NileSoniQ","Could not check offline download status",e); return false; }
+              }
+
+              private void saveOfflineSong(JSONObject song) {
+                  JSONArray current = getOfflineSongs();
+                  String id = song.optString("id","");
+                  JSONArray updated = new JSONArray();
+                  try {
+                      for(int i=0;i<current.length();i++) {
+                          JSONObject item=current.optJSONObject(i);
+                          if(item!=null && !item.optString("id","").equals(id)) updated.put(item);
+                      }
+                      updated.put(song);
+                      prefs().edit().putString(OFFLINE_SONGS_KEY,updated.toString()).apply();
+                  } catch(Exception e) { Log.w("NileSoniQ","Could not save offline song metadata",e); }
+              }
+
+              private void downloadSong(JSONObject song) {
+                  String url = resolveAudioUrl(song);
+                  if(url.isEmpty() || !url.startsWith("https://")) { Toast.makeText(this,"This song has no valid download link.",Toast.LENGTH_LONG).show(); return; }
+                  String id = song.optString("id","");
+                  String safe = (id.isEmpty()?String.valueOf(System.currentTimeMillis()):id).replaceAll("[^A-Za-z0-9_-]","_");
+                  String pathPart = Uri.parse(url).getLastPathSegment();
+                  String ext = pathPart!=null && pathPart.matches("(?i).+\\.(mp3|m4a|aac|ogg|wav|flac)") ? pathPart.substring(pathPart.lastIndexOf('.')) : ".mp3";
+                  String fileName = "nilesoniq_"+safe+ext;
+                  File target = new File(getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC),fileName);
+                  if(target.exists() && target.length()>0) { Toast.makeText(this,"Already downloaded for offline listening.",Toast.LENGTH_SHORT).show(); return; }
+                  try {
+                      DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                      DownloadManager.Request request=new DownloadManager.Request(Uri.parse(url));
+                      request.setTitle(song.optString("title","NileSoniQ song"));
+                      request.setDescription("Downloading for offline listening");
+                      request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                      request.setAllowedOverMetered(true); request.setAllowedOverRoaming(false);
+                      request.setDestinationInExternalFilesDir(this,android.os.Environment.DIRECTORY_MUSIC,fileName);
+                      long downloadId = manager.enqueue(request);
+                      JSONObject offline = new JSONObject(song.toString());
+                      offline.put("path",target.getAbsolutePath());
+                      offline.put("download_id",downloadId);
+                      saveOfflineSong(offline);
+                      Toast.makeText(this,"Download started. It will appear in Offline downloads when complete.",Toast.LENGTH_LONG).show();
+                  } catch(Exception e) { Log.e("NileSoniQ","Could not start song download",e); Toast.makeText(this,"Could not download this song. Please try again.",Toast.LENGTH_LONG).show(); }
               }
 
               private void loadPlayerSongs() {
@@ -723,6 +868,11 @@ jobs:
                                   playButton.setAllCaps(false);
                                   playButton.setOnClickListener(v -> playSong(song));
                                   row.addView(playButton, new LinearLayout.LayoutParams(-1, dp(44)));
+                                  Button downloadButton = new Button(this);
+                                  downloadButton.setText("↓  Download for offline");
+                                  downloadButton.setAllCaps(false);
+                                  downloadButton.setOnClickListener(v -> downloadSong(song));
+                                  row.addView(downloadButton,new LinearLayout.LayoutParams(-1,dp(42)));
                                   LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
                                   rowParams.bottomMargin = dp(10);
                                   results.addView(row, rowParams);
@@ -1614,6 +1764,7 @@ jobs:
                   card("Song submissions","Loading song statuses and play counts…");
                   card("Earnings & withdrawals","Loading existing wallet and payout records…");
                   new Thread(() -> {
+                      try {
                       // The signed-in account ID and the artist profile ID are not necessarily
                       // the same. Resolve the artist row first, then use its ID for artist_id filters.
                       String artistRaw = getApiText("/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1");
@@ -1640,7 +1791,6 @@ jobs:
                       } catch (Exception ignored) {}
                       JSONArray returnedSongs = dashboardData == null ? null : dashboardData.optJSONArray("songs");
                       final JSONArray songs = returnedSongs == null ? new JSONArray() : returnedSongs;
-                      String walletRaw = getApiText("/api/db/artist_wallets?select=balance&limit=10");
                       String payoutsRaw = getApiText("/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100");
                       String withdrawalsRaw = getApiText("/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100");
                       String packageRaw = getApiText("/api/payments/premium-subscription");
@@ -1649,7 +1799,6 @@ jobs:
                       String returnedPackageCode = packageData == null ? "free" : packageData.optString("packageCode", "free").trim().toLowerCase(Locale.US);
                       final String packageCode = returnedPackageCode.isEmpty() ? "free" : returnedPackageCode;
                       int withdrawalMinimum = packageCode.equals("star") ? 1000 : packageCode.equals("hit_maker") ? 3000 : packageCode.equals("hustler") ? 5000 : packageCode.equals("premium") ? 7000 : 10000;
-                      JSONArray wallets = dataArray(walletRaw);
                       JSONArray payouts = dataArray(payoutsRaw);
                       JSONArray withdrawals = dataArray(withdrawalsRaw);
                       int approved=0, pending=0, rejected=0;
@@ -1884,7 +2033,7 @@ jobs:
                           card("Artist package",packageLabel.toUpperCase(Locale.US)+"\nYour active package and expiry are controlled by the NileSoniQ payment backend.");
                           card("Song submissions",songSummary);
                           card("Earnings & withdrawals",earnings);
-                          if(artistRaw.startsWith("ERROR") || dashboardRaw.startsWith("ERROR") || walletRaw.startsWith("ERROR") || payoutsRaw.startsWith("ERROR") || withdrawalsRaw.startsWith("ERROR") || packageRaw.startsWith("ERROR")) {
+                          if(artistRaw.startsWith("ERROR") || dashboardRaw.startsWith("ERROR") || payoutsRaw.startsWith("ERROR") || withdrawalsRaw.startsWith("ERROR") || packageRaw.startsWith("ERROR")) {
                               card("Data access note","Some records could not be loaded. Check the API permissions and actual table fields before relying on the figures. No withdrawal was submitted or changed.");
                           }
                           action("▣  Withdraw",this::withdrawalScreen);
@@ -1895,6 +2044,18 @@ jobs:
                           action("Refresh Artist Dashboard",this::artistDashboard);
                           action("Back to Profile",() -> screen("Profile"));
                       });
+
+                      } catch (Throwable dashboardError) {
+                          Log.e("NileSoniQ", "Artist dashboard loading failed", dashboardError);
+                          runOnUiThread(() -> {
+                              if (isFinishing() || !"Profile".equals(tab)) return;
+                              content.removeAllViews();
+                              heading("Artist Dashboard", "We could not load your account data.");
+                              card("Temporary loading problem", "Your account has not been changed. Check your connection and try again.");
+                              action("Retry dashboard", this::artistDashboard);
+                              action("Back to Profile", () -> screen("Profile"));
+                          });
+                      }
                   }).start();
               }
 
@@ -2483,7 +2644,17 @@ jobs:
                   // Each refresh supersedes any earlier request. Only the newest request
                   // is allowed to update the currently displayed song list.
                   final int requestId = ++songRequestId;
+                  final boolean discoverRequest = "Discover".equals(tab);
                   songResults.removeAllViews();
+                  if (!discoverRequest) {
+                      String cached = prefs().getString("cached_home_songs_v1","");
+                      if (!cached.isEmpty()) {
+                          try {
+                              cachedSongs = new JSONArray(cached);
+                              renderSongs();
+                          } catch(Exception ignored) {}
+                      }
+                  }
                   // Home opens immediately with its full layout. Do not show a loading
                   // message or a Play prompt while the catalogue is fetched in background.
                   // Discover may show a quiet loading hint because the user opened it intentionally.
@@ -2496,7 +2667,7 @@ jobs:
                       String error = null;
                       HttpURLConnection c = null;
                       try {
-                          URL u = new URL(API + ("Discover".equals(tab) ? "/api/discover" : "/api/db/songs?select=id,title,artist,genre,plays,cover_url,audio_url,file_url,created_at&eq.approved=1&order=created_at.desc&limit=200"));
+                          URL u = new URL(API + (discoverRequest ? "/api/discover" : "/api/db/songs?select=id,title,artist,genre,plays,cover_url,audio_url,file_url,created_at&eq.approved=1&order=created_at.desc&limit=200"));
                           c = (HttpURLConnection)u.openConnection();
                           c.setConnectTimeout(12000);
                           c.setReadTimeout(12000);
@@ -2539,6 +2710,11 @@ jobs:
                           songResults.removeAllViews();
 
                           if (data == null) {
+                              if (!discoverRequest && cachedSongs.length()>0) {
+                                  songResults.addView(label("Showing saved music. Connect to the internet to refresh.",11,muted,false));
+                                  renderSongs();
+                                  return;
+                              }
                               songResults.addView(label(
                                   problem == null ? "Unable to load songs." : problem,
                                   14,muted,false));
@@ -2565,7 +2741,7 @@ jobs:
                               if(parsed instanceof JSONObject) {
                                   JSONObject rootObject=(JSONObject)parsed;
                                   JSONObject payload=rootObject.optJSONObject("data");
-                                  if("Discover".equals(tab) && payload!=null) {
+                                  if(discoverRequest && payload!=null) {
                                       songs=payload.optJSONArray("songs");
                                       cachedFeaturedArtists=payload.optJSONArray("artists")==null?new JSONArray():payload.optJSONArray("artists");
                                       loadDiscoverArtists(cachedFeaturedArtists);
@@ -2582,6 +2758,7 @@ jobs:
                               }
 
                               cachedSongs = songs;
+                              if (!discoverRequest) prefs().edit().putString("cached_home_songs_v1",songs.toString()).apply();
                               renderSongs();
                           } catch (Exception e) {
                               songResults.removeAllViews();
@@ -2796,8 +2973,10 @@ jobs:
                       Toast.makeText(this,"This song is not available.",Toast.LENGTH_LONG).show();
                       return;
                   }
-                  String url = resolveAudioUrl(song);
-                  if (url.isEmpty() || !url.startsWith("https://")) {
+                  String offlinePath = song.optString("path","");
+                  boolean useOffline = !offlinePath.isEmpty() && new File(offlinePath).exists() && new File(offlinePath).length()>0;
+                  String url = useOffline ? offlinePath : resolveAudioUrl(song);
+                  if (url.isEmpty() || (!useOffline && !url.startsWith("https://"))) {
                       Toast.makeText(this,"This song has no playable audio link saved. Check the song's audio URL.",Toast.LENGTH_LONG).show();
                       return;
                   }
@@ -2808,6 +2987,7 @@ jobs:
                   final int id = ++token;
                   title = song.optString("title","Untitled song");
                   artist = song.optString("artist","Unknown artist");
+                  currentCoverUrl = song.optString("cover_url","");
                   audioUrl = url;
                   preparing = true;
                   playing = false;
@@ -2859,7 +3039,8 @@ jobs:
                       java.util.HashMap<String, String> audioHeaders = new java.util.HashMap<>();
                       audioHeaders.put("User-Agent", "NileSoniQ Android");
                       audioHeaders.put("Accept", "*/*");
-                      mp.setDataSource(this, android.net.Uri.parse(playbackUrl), audioHeaders);
+                      if (useOffline) mp.setDataSource(playbackUrl);
+                      else mp.setDataSource(this, android.net.Uri.parse(playbackUrl), audioHeaders);
                       mp.prepareAsync();
                       new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                           if (id == token && preparing && !isFinishing()) {
@@ -2868,7 +3049,7 @@ jobs:
                               Toast.makeText(this, "Audio did not start. The saved audio link may be unavailable or the file may not be a supported audio format.", Toast.LENGTH_LONG).show();
                               screen("Player");
                           }
-                      }, 30000);
+                      }, 45000);
                   } catch (Exception e) {
                       audioUrl = "";
                       preparing = false;
@@ -2909,6 +3090,7 @@ jobs:
                   audioUrl = "";
                   title = "";
                   artist = "";
+                  currentCoverUrl = "";
                   screen("Player");
               }
 
