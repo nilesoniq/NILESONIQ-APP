@@ -454,7 +454,7 @@ jobs:
                   nav.setBackground(rounded(panel,16,border));
                   nav.setElevation(dp(3));
                   String[] names = {"Home","Discover","Player","Community","Profile"};
-                  String[] symbols = {"⌂","⌕","▶","◎","●"};
+                  String[] symbols = {"⌂","⌕","♫","◎","●"};
                   for (int i=0;i<names.length;i++) {
                       final String n = names[i];
                       LinearLayout item = column();
@@ -2484,7 +2484,12 @@ jobs:
                   // is allowed to update the currently displayed song list.
                   final int requestId = ++songRequestId;
                   songResults.removeAllViews();
-                  songResults.addView(label("Loading songs…",14,muted,false));
+                  // Home opens immediately with its full layout. Do not show a loading
+                  // message or a Play prompt while the catalogue is fetched in background.
+                  // Discover may show a quiet loading hint because the user opened it intentionally.
+                  if ("Discover".equals(tab)) {
+                      songResults.addView(label("Finding music for you…",14,muted,false));
+                  }
 
                   new Thread(() -> {
                       String body = null;
@@ -2728,10 +2733,11 @@ jobs:
                       details.addView(label(playsCount + " plays",11,muted,false));
                       row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
 
-                      TextView play = label("▶",20,Color.WHITE,true);
-                      play.setGravity(Gravity.CENTER);
-                      play.setBackground(rounded(orange,40,orange));
-                      row.addView(play,new LinearLayout.LayoutParams(dp(46),dp(46)));
+                      // Keep the song row clean: selecting the row starts playback.
+                      // No prominent Play button is shown on the opening Home screen.
+                      TextView chevron = label("›",28,orange,true);
+                      chevron.setGravity(Gravity.CENTER);
+                      row.addView(chevron,new LinearLayout.LayoutParams(dp(28),dp(46)));
                       row.setOnClickListener(v -> playSong(song));
 
                       String artworkUrl = song.optString("cover_url",song.optString("cover_image_url",song.optString("artwork_url",song.optString("image_url",song.optString("cover",""))))).trim();
