@@ -1653,54 +1653,108 @@ jobs:
               }
 
               private void addArtistProfile(String artistName, String email) {
-                  LinearLayout box = new LinearLayout(this);
-                  box.setGravity(Gravity.CENTER_VERTICAL);
+                  JSONObject profile=signedInUser==null?new JSONObject():signedInUser;
+                  String displayName=profile.optString("artist_name",profile.optString("name",artistName));
+                  if(displayName.trim().isEmpty())displayName=artistName;
+                  String location=profile.optString("location","").trim();
+                  String bio=profile.optString("bio","").trim();
+                  String imageUrl=profileImageUrl();
+
+                  LinearLayout box=column();
                   box.setBackground(rounded(panel,18,border));
-                  box.setPadding(dp(15),dp(15),dp(15),dp(15));
-                  ImageView avatar = new ImageView(this);
-                  avatar.setImageDrawable(null);
-                  makeCircular(avatar, Color.rgb(255,224,194));
-                  TextView initial = label(artistName.isEmpty()?"N":artistName.substring(0,1).toUpperCase(Locale.ROOT),25,orange,true);
+                  box.setPadding(dp(16),dp(16),dp(16),dp(16));
+
+                  LinearLayout top=new LinearLayout(this);
+                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  ImageView avatar=new ImageView(this);
+                  avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  makeCircular(avatar,Color.rgb(255,224,194));
+                  TextView initial=label(getInitialsForArtist(displayName),27,orange,true);
                   initial.setGravity(Gravity.CENTER);
-                  LinearLayout avatarWrap = new LinearLayout(this);
+                  LinearLayout avatarWrap=new LinearLayout(this);
                   avatarWrap.setGravity(Gravity.CENTER);
-                  avatarWrap.setBackground(rounded(Color.rgb(255,224,194),40,Color.TRANSPARENT));
-                  avatarWrap.addView(initial,new LinearLayout.LayoutParams(dp(64),dp(64)));
-                  box.addView(avatarWrap,new LinearLayout.LayoutParams(dp(64),dp(64)));
-                  LinearLayout details = column();
-                  details.setPadding(dp(12),0,0,0);
-                  details.addView(label("Artist profile",12,muted,true));
+                  avatarWrap.setBackground(rounded(Color.rgb(36,36,36),60,orange));
+                  avatarWrap.addView(initial,new LinearLayout.LayoutParams(dp(88),dp(88)));
+                  top.addView(avatarWrap,new LinearLayout.LayoutParams(dp(94),dp(94)));
+
+                  LinearLayout details=column();
+                  details.setPadding(dp(14),0,0,0);
+                  details.addView(label("ARTIST PROFILE",10,orange,true));
+                  gap(details,5);
+                  details.addView(label(displayName,20,white,true));
                   gap(details,4);
-                  details.addView(label(artistName,17,white,true));
-                  gap(details,3);
                   details.addView(label(email,12,muted,false));
-                  box.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-                  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
-                  params.bottomMargin = dp(12);
+                  top.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+                  box.addView(top);
+
+                  if(!location.isEmpty()){
+                      gap(box,10);
+                      box.addView(label("📍 "+location,12,muted,false));
+                  }
+                  if(!bio.isEmpty()){
+                      gap(box,8);
+                      String shortBio=bio.length()>220?bio.substring(0,217).trim()+"…":bio;
+                      TextView biography=label(shortBio,13,muted,false);
+                      biography.setLineSpacing(dp(2),1f);
+                      box.addView(biography);
+                  }else{
+                      gap(box,8);
+                      box.addView(label("Add a biography to tell listeners about your music.",12,muted,false));
+                  }
+
+                  gap(box,14);
+                  LinearLayout buttons=new LinearLayout(this);
+                  buttons.setGravity(Gravity.CENTER_VERTICAL);
+                  buttons.setOrientation(LinearLayout.HORIZONTAL);
+                  addProfileActionButton(buttons,"Upload Song",()->songUploadScreen());
+                  addProfileActionButton(buttons,"Withdraw",()->withdrawalScreen());
+                  addProfileActionButton(buttons,"Edit Profile",()->editArtistProfile());
+                  box.addView(buttons);
+
+                  LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+                  params.bottomMargin=dp(10);
                   content.addView(box,params);
-                  String imageUrl = profileImageUrl();
-                  if (!imageUrl.isEmpty()) {
-                      new Thread(() -> {
-                          HttpURLConnection conn = null;
-                          try {
-                              conn = (HttpURLConnection)new URL(imageUrl).openConnection();
-                              conn.setConnectTimeout(7000);
-                              conn.setReadTimeout(7000);
+
+                  if(!imageUrl.isEmpty()){
+                      new Thread(()->{
+                          HttpURLConnection conn=null;
+                          try{
+                              conn=(HttpURLConnection)new URL(imageUrl).openConnection();
+                              conn.setConnectTimeout(4500);
+                              conn.setReadTimeout(4500);
                               conn.setInstanceFollowRedirects(true);
-                              Bitmap bitmap = BitmapFactory.decodeStream(conn.getInputStream());
-                              if (bitmap != null) runOnUiThread(() -> {
-                                  if (avatarWrap.getParent() != null) {
+                              Bitmap bitmap=BitmapFactory.decodeStream(conn.getInputStream());
+                              if(bitmap!=null)runOnUiThread(()->{
+                                  if(avatarWrap.getParent()!=null){
                                       avatarWrap.removeAllViews();
-                                      ImageView image = new ImageView(this);
+                                      ImageView image=new ImageView(this);
                                       image.setImageBitmap(bitmap);
-                                      makeCircular(image, Color.rgb(255,224,194));
-                                      avatarWrap.addView(image,new LinearLayout.LayoutParams(dp(64),dp(64)));
+                                      image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                                      makeCircular(image,orange);
+                                      avatarWrap.addView(image,new LinearLayout.LayoutParams(dp(88),dp(88)));
                                   }
                               });
-                          } catch (Exception ignored) {
-                          } finally { if (conn != null) conn.disconnect(); }
+                          }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
                       }).start();
                   }
+              }
+
+              private String getInitialsForArtist(String name){
+                  String[] parts=(name==null?"":name.trim()).split("\\s+");
+                  StringBuilder out=new StringBuilder();
+                  for(String part:parts){if(!part.isEmpty()&&out.length()<2)out.append(part.substring(0,1).toUpperCase(Locale.ROOT));}
+                  return out.length()==0?"NS":out.toString();
+              }
+
+              private void addProfileActionButton(LinearLayout parent,String title,Runnable click){
+                  TextView button=label(title,11,orange,true);
+                  button.setGravity(Gravity.CENTER);
+                  button.setPadding(dp(9),dp(11),dp(9),dp(11));
+                  button.setBackground(rounded(Color.rgb(35,35,35),11,border));
+                  button.setOnClickListener(v->click.run());
+                  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);
+                  p.rightMargin=dp(6);
+                  parent.addView(button,p);
               }
 
               private View statCard(String title, String value, boolean featured) {
@@ -1915,7 +1969,10 @@ jobs:
                   final String artistName = signedInUser.optString("artist_name", signedInUser.optString("name",""));
                   content.removeAllViews();
                   heading("Artist Studio","Your music. Your audience. Your progress.");
-                  card("Preparing your studio…","Your latest artist data is loading. Existing account records are not being changed.");
+                  // Paint the signed-in profile immediately from the session; dashboard totals refresh in the background.
+                  addArtistProfile(artistName.isEmpty()?email:artistName,email);
+                  addArtistAccountBadges(signedInUser,currentPackageCode);
+                  card("Refreshing your studio","Your profile is ready. Plays, earnings and releases are updating in the background.");
 
                   new Thread(() -> {
                       try {
