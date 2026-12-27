@@ -1882,7 +1882,13 @@ jobs:
                       try {
                       // The signed-in account ID and the artist profile ID are not necessarily
                       // the same. Resolve the artist row first, then use its ID for artist_id filters.
-                      String artistRaw = getApiText("/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1");
+                      String[] dashboardResponses=getApiTextsParallel(
+                          "/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1",
+                          "/api/artist/dashboard",
+                          "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
+                          "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
+                          "/api/payments/premium-subscription");
+                      String artistRaw=dashboardResponses[0];
                       JSONArray artistRows = dataArray(artistRaw);
                       String artistId = userId;
                       if (artistRows.length() > 0) {
@@ -1895,7 +1901,7 @@ jobs:
                       final JSONObject resolvedArtist = artistRows.optJSONObject(0);
                       // Use the Worker-owned dashboard calculation and ownership filters.
                       // This keeps package-specific earnings and the correct artist/user IDs in sync.
-                      String dashboardRaw = getApiText("/api/artist/dashboard");
+                      String dashboardRaw = dashboardResponses[1];
                       JSONObject dashboardEnvelope = null;
                       JSONObject dashboardData = null;
                       JSONObject dashboardStats = null;
@@ -1906,9 +1912,9 @@ jobs:
                       } catch (Exception ignored) {}
                       JSONArray returnedSongs = dashboardData == null ? null : dashboardData.optJSONArray("songs");
                       final JSONArray songs = returnedSongs == null ? new JSONArray() : returnedSongs;
-                      String payoutsRaw = getApiText("/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100");
-                      String withdrawalsRaw = getApiText("/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100");
-                      String packageRaw = getApiText("/api/payments/premium-subscription");
+                      String payoutsRaw = dashboardResponses[2];
+                      String withdrawalsRaw = dashboardResponses[3];
+                      String packageRaw = dashboardResponses[4];
                       JSONObject packageData = null;
                       try { packageData = new JSONObject(packageRaw); } catch (Exception ignored) {}
                       String returnedPackageCode = packageData == null ? "free" : packageData.optString("packageCode", "free").trim().toLowerCase(Locale.US);
@@ -2658,6 +2664,21 @@ jobs:
                       return code>=200&&code<300?out.toString():"ERROR HTTP "+code+": "+out;
                   } catch(Exception e) { return "ERROR: "+e.getMessage(); }
                   finally { if(c!=null) c.disconnect(); }
+              }
+
+              private String[] getApiTextsParallel(String... paths) {
+                  final String[] responses=new String[paths.length];
+                  final java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(paths.length);
+                  for(int i=0;i<paths.length;i++){
+                      final int index=i;
+                      new Thread(()->{
+                          try{responses[index]=getApiText(paths[index]);}
+                          finally{latch.countDown();}
+                      },"NileSoniQ-Data-"+i).start();
+                  }
+                  try{latch.await(20,java.util.concurrent.TimeUnit.SECONDS);}
+                  catch(InterruptedException e){Thread.currentThread().interrupt();}
+                  return responses;
               }
 
               private JSONArray dataArray(String raw) {
