@@ -458,29 +458,58 @@ jobs:
                   scroll.addView(content);
                   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
 
+                  // Compact now-playing strip keeps the current song one tap away.
+                  if (!title.isEmpty() || !audioUrl.isEmpty() || preparing) {
+                      LinearLayout miniPlayer = new LinearLayout(this);
+                      miniPlayer.setGravity(Gravity.CENTER_VERTICAL);
+                      miniPlayer.setPadding(dp(12),dp(8),dp(10),dp(8));
+                      miniPlayer.setBackground(rounded(Color.rgb(35,29,25),14,orange));
+                      TextView miniGlyph = label("♫",20,orange,true);
+                      miniPlayer.addView(miniGlyph);
+                      LinearLayout miniInfo = column();
+                      miniInfo.setPadding(dp(10),0,dp(6),0);
+                      miniInfo.addView(label(title.isEmpty()?"NileSoniQ Player":title,13,white,true));
+                      miniInfo.addView(label(artist.isEmpty()?"Tap to open player":artist,11,muted,false));
+                      miniPlayer.addView(miniInfo,new LinearLayout.LayoutParams(0,-2,1));
+                      TextView miniAction = label(preparing?"…":playing?"Ⅱ":"▶",18,orange,true);
+                      miniPlayer.addView(miniAction);
+                      miniPlayer.setOnClickListener(v -> screen("Player"));
+                      LinearLayout.LayoutParams miniParams = new LinearLayout.LayoutParams(-1,-2);
+                      miniParams.bottomMargin = dp(8);
+                      root.addView(miniPlayer,miniParams);
+                  }
+
+                  // Persistent five-destination navigation with a clear active state.
                   LinearLayout nav = new LinearLayout(this);
                   nav.setGravity(Gravity.CENTER);
-                  nav.setBackground(rounded(panel,16,border));
-                  nav.setElevation(dp(3));
+                  nav.setPadding(dp(4),dp(4),dp(4),dp(4));
+                  nav.setBackground(rounded(panel,18,border));
+                  nav.setElevation(dp(4));
                   String[] names = {"Home","Discover","Player","Community","Profile"};
                   String[] symbols = {"⌂","⌕","♫","◎","●"};
                   for (int i=0;i<names.length;i++) {
                       final String n = names[i];
+                      boolean selected = n.equals(tab);
                       LinearLayout item = column();
                       item.setGravity(Gravity.CENTER);
-                      item.setPadding(dp(2),dp(9),dp(2),dp(8));
-                      TextView glyph = label(symbols[i],20,n.equals(tab)?orange:muted,true);
+                      item.setPadding(dp(2),dp(8),dp(2),dp(7));
+                      item.setBackground(rounded(selected?Color.rgb(54,39,27):Color.TRANSPARENT,13,
+                          selected?Color.rgb(112,70,39):Color.TRANSPARENT));
+                      TextView glyph = label(symbols[i],21,selected?orange:muted,true);
                       glyph.setGravity(Gravity.CENTER);
                       item.addView(glyph);
-                      TextView caption = label(n,10,n.equals(tab)?orange:muted,true);
+                      TextView caption = label(n,9,selected?Color.rgb(255,190,130):muted,selected);
                       caption.setGravity(Gravity.CENTER);
                       item.addView(caption);
-                      item.setOnClickListener(v -> screen(n));
+                      item.setContentDescription(n+" tab"+(selected?", selected":""));
+                      item.setMinimumHeight(dp(54));
+                      item.setOnClickListener(v -> {
+                          if (!n.equals(tab)) screen(n);
+                      });
                       nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));
                   }
-                  LinearLayout.LayoutParams navParams =
-                      new LinearLayout.LayoutParams(-1,-2);
-                  navParams.topMargin = dp(8);
+                  LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1,-2);
+                  navParams.topMargin = dp(2);
                   root.addView(nav,navParams);
                   setContentView(root);
 
@@ -3106,6 +3135,15 @@ jobs:
                       try { old.setOnErrorListener(null); } catch (Exception ignored) {}
                       try { old.stop(); } catch (Exception ignored) {}
                       try { old.release(); } catch (Exception ignored) {}
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (!"Home".equals(tab)) {
+                      screen("Home");
+                  } else {
+                      super.onBackPressed();
                   }
               }
 
