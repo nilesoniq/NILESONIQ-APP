@@ -246,6 +246,7 @@ jobs:
           import android.widget.TextView;
           import android.widget.Toast;
           import android.util.Log;
+          import android.util.LruCache;
           import org.json.JSONArray;
           import org.json.JSONObject;
           import java.io.BufferedReader;
@@ -285,6 +286,8 @@ jobs:
               private boolean playing = false, preparing = false;
               private String currentCoverUrl = "";
               private ImageView playerAlbumArt;
+              private LruCache<String, Bitmap> imageCache;
+              private final java.util.concurrent.ExecutorService imageExecutor = java.util.concurrent.Executors.newFixedThreadPool(3);
               private Animation albumRotation;
               private static final String OFFLINE_SONGS_KEY = "offline_songs_v1";
               private int token = 0;
@@ -315,6 +318,10 @@ jobs:
               @Override
               public void onCreate(Bundle state) {
                   super.onCreate(state);
+                  int imageCacheKb = (int)(Runtime.getRuntime().maxMemory() / 1024 / 8);
+                  imageCache = new LruCache<String, Bitmap>(Math.max(1024, imageCacheKb)) {
+                      @Override protected int sizeOf(String key, Bitmap bitmap) { return Math.max(1, bitmap.getByteCount() / 1024); }
+                  };
                   getWindow().setStatusBarColor(bg);
                   getWindow().setNavigationBarColor(bg);
                   getWindow().getDecorView().setSystemUiVisibility(0);
@@ -869,92 +876,147 @@ jobs:
               }
 
               private void loadPlayerSongsInto(LinearLayout results) {
+                  String cached=prefs().getString("cached_player_songs_v1","");
+                  if(!cached.isEmpty()){
+                      try{renderPlayerSongs(results,new JSONArray(cached));}catch(Exception ignored){}
+                  }else{
+                      results.removeAllViews();
+                      results.addView(label("Loading your music…",12,muted,false));
+                  }
                   new Thread(() -> {
-                      String raw = getApiText("/api/db/songs?select=id,title,artist,genre,plays,cover_url,audio_url,file_url,created_at,approved&eq.approved=1&order=created_at.desc&limit=100");
-                      JSONArray songs = dataArray(raw);
+                      String raw=getApiText("/api/db/songs?select=id,title,artist,genre,plays,cover_url,audio_url,file_url,created_at,approved&eq.approved=1&order=created_at.desc&limit=100");
+                      JSONArray songs=dataArray(raw);
+                      if(raw!=null&&!raw.startsWith("ERROR")&&songs.length()>0)prefs().edit().putString("cached_player_songs_v1",songs.toString()).apply();
                       runOnUiThread(() -> {
                           try {
-                              if (isFinishing() || !"Player".equals(tab) || results.getParent() == null) return;
-                              results.removeAllViews();
-                              if (songs.length() == 0) {
-                                  results.addView(label("No songs could be loaded. Check your connection and tap Refresh song list.", 14, muted, false));
-                                  return;
-                              }
-                              for (int i = 0; i < songs.length(); i++) {
-                                  JSONObject song = songs.optJSONObject(i);
-                                  if (song == null) continue;
-                                  String songTitle = song.optString("title", "Untitled song");
-                                  String songArtist = song.optString("artist", "Unknown artist");
-                                  LinearLayout row = column();
-                                  row.setPadding(dp(13), dp(12), dp(13), dp(12));
-                                  row.setBackground(rounded(panel, 14, border));
-                                  row.addView(label(songTitle, 16, white, true));
-                                  gap(row, 4);
-                                  row.addView(label(songArtist + " · " + song.optString("genre", "Music"), 12, muted, false));
-                                  gap(row, 8);
-                                  Button playButton = new Button(this);
-                                  playButton.setText("▶  Play song");
-                                  playButton.setAllCaps(false);
-                                  playButton.setOnClickListener(v -> playSong(song));
-                                  row.addView(playButton, new LinearLayout.LayoutParams(-1, dp(44)));
-                                  Button downloadButton = new Button(this);
-                                  downloadButton.setText("↓  Download for offline");
-                                  downloadButton.setAllCaps(false);
-                                  downloadButton.setOnClickListener(v -> downloadSong(song));
-                                  row.addView(downloadButton,new LinearLayout.LayoutParams(-1,dp(42)));
-                                  LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-                                  rowParams.bottomMargin = dp(10);
-                                  results.addView(row, rowParams);
-                              }
-                          } catch (Throwable error) {
-                              Log.e("NileSoniQ", "Could not render player song list", error);
-                              try {
-                                  results.removeAllViews();
-                                  results.addView(label("The player list had a display problem. Tap Refresh song list to try again.", 14, muted, false));
-                              } catch (Throwable ignored) {}
+                              if(isFinishing()||!"Player".equals(tab)||results.getParent()==null)return;
+                              if(songs.length()>0)renderPlayerSongs(results,songs);
+                              else if(results.getChildCount()==0)results.addView(label("Your music could not be refreshed. Check your connection and try again.",14,muted,false));
+                          }catch(Throwable error){
+                              Log.e("NileSoniQ","Could not render player song list",error);
+                              try{results.addView(label("The player list had a display problem. Please reopen Player.",14,muted,false));}catch(Throwable ignored){}
                           }
                       });
                   }).start();
+              }
+
+              private void renderPlayerSongs(LinearLayout results,JSONArray songs){
+                  results.removeAllViews();
+                  if(songs==null||songs.length()==0){results.addView(label("No approved songs are available yet.",14,muted,false));return;}
+                  for(int i=0;i<songs.length();i++){
+                      JSONObject song=songs.optJSONObject(i);
+                      if(song==null)continue;
+                      String songTitle=song.optString("title","Untitled song");
+                      String songArtist=song.optString("artist","Unknown artist");
+                      LinearLayout row=column();
+                      row.setPadding(dp(13),dp(12),dp(13),dp(12));
+                      row.setBackground(rounded(panel,14,border));
+                      row.addView(label(songTitle,16,white,true));
+                      gap(row,4);
+                      row.addView(label(songArtist+" · "+song.optString("genre","Music"),12,muted,false));
+                      gap(row,8);
+                      Button playButton=new Button(this);
+                      playButton.setText("▶  Play song");
+                      playButton.setAllCaps(false);
+                      playButton.setOnClickListener(v->playSong(song));
+                      row.addView(playButton,new LinearLayout.LayoutParams(-1,dp(44)));
+                      Button downloadButton=new Button(this);
+                      downloadButton.setText("↓  Download for offline");
+                      downloadButton.setAllCaps(false);
+                      downloadButton.setOnClickListener(v->downloadSong(song));
+                      row.addView(downloadButton,new LinearLayout.LayoutParams(-1,dp(42)));
+                      LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);
+                      rowParams.bottomMargin=dp(10);
+                      results.addView(row,rowParams);
+                  }
               }
 
               private void community() {
                   heading("Community","Artist updates, pictures and conversations.");
-                  if (signedInUser != null) action("＋  Create an artist post",this::createArtistPostScreen);
+                  if(signedInUser!=null)action("＋  Create an artist post",this::createArtistPostScreen);
                   action("My Posts",this::myArtistPosts);
                   action("Refresh community",this::community);
-                  final LinearLayout feed=column(); content.addView(feed);
-                  feed.addView(label("Loading artist posts…",13,muted,false));
-                  new Thread(() -> {
-                      JSONArray posts=dataArray(getApiText("/api/artist/posts"));
-                      runOnUiThread(() -> {
-                          if(isFinishing() || !"Community".equals(tab)) return;
-                          feed.removeAllViews();
-                          if(posts.length()==0){feed.addView(label("No artist posts yet. Be the first to share an update.",13,muted,false));return;}
-                          for(int i=0;i<posts.length();i++){
-                              JSONObject post=posts.optJSONObject(i); if(post==null)continue;
-                              LinearLayout item=column();item.setPadding(dp(14),dp(13),dp(14),dp(13));item.setBackground(rounded(panel,16,border));
-                              String avatar=post.optString("avatar_url",""); if(!avatar.isEmpty())addRemoteAvatar(item,avatar,dp(46));
-                              TextView author=label(post.optString("artist_name","NileSoniQ Artist"),15,white,true);item.addView(author);
-                              String when=post.optString("created_at","");if(!when.isEmpty())item.addView(label(when,10,muted,false));
-                              String text=post.optString("content","");if(!text.isEmpty()){gap(item,7);item.addView(label(text,14,white,false));}
-                              String imageUrl=post.optString("image_url","");if(!imageUrl.isEmpty())addRemoteImage(item,imageUrl,dp(220));
-                              gap(item,8);
-                              LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
-                              Button like=new Button(this);like.setAllCaps(false);like.setText("♡  Like");
-                              Button discuss=new Button(this);discuss.setText("Comment");discuss.setAllCaps(false);
-                              LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(0,dp(44),1);actionLp.rightMargin=dp(6);actions.addView(like,actionLp);
-                              actions.addView(discuss,new LinearLayout.LayoutParams(0,dp(44),1));item.addView(actions);
-                              final String postId=post.optString("id","");
-                              like.setEnabled(!postId.isEmpty());discuss.setEnabled(!postId.isEmpty());
-                              like.setOnClickListener(v->{if(signedInUser==null){Toast.makeText(this,"Sign in to like posts.",Toast.LENGTH_SHORT).show();screen("Profile");return;}like.setEnabled(false);new Thread(()->{try{JSONObject body=new JSONObject();body.put("action","react");ApiResult r=request("POST","/api/artist/post-interactions?post_id="+urlEncode(postId),body);if(r.code<200||r.code>=300)throw new Exception(r.body==null?"Could not like this post.":r.body.optString("error","Could not like this post."));JSONObject result=r.body;runOnUiThread(()->{like.setText((result!=null&&result.optBoolean("reacted")?"♥  Liked":"♡  Like")+"  ·  "+(result==null?0:result.optInt("reaction_count",0)));like.setEnabled(true);});}catch(Exception e){runOnUiThread(()->{like.setEnabled(true);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});}}).start();});
-                              discuss.setOnClickListener(v->openPostDiscussion(post));
-                              new Thread(()->{String raw=getApiText("/api/artist/post-interactions?post_id="+urlEncode(postId));try{JSONObject state=new JSONObject(raw);runOnUiThread(()->{if(like.getParent()!=null)like.setText((state.optBoolean("reacted")?"♥  Liked":"♡  Like")+"  ·  "+state.optInt("reaction_count",0));});}catch(Exception ignored){}}).start();
-                              LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);ip.bottomMargin=dp(10);feed.addView(item,ip);
+                  final LinearLayout feed=column();
+                  content.addView(feed);
+                  String cached=prefs().getString("cached_community_posts_v1","");
+                  final boolean hasCached;
+                  if(!cached.isEmpty()){
+                      JSONArray saved=dataArray(cached);
+                      hasCached=saved.length()>0;
+                      if(hasCached)renderCommunityPosts(feed,saved);
+                  }else hasCached=false;
+                  if(!hasCached)feed.addView(label("Loading artist posts…",13,muted,false));
+                  new Thread(()->{
+                      String raw=getApiText("/api/artist/posts");
+                      JSONArray posts=dataArray(raw);
+                      if(raw!=null&&!raw.startsWith("ERROR")&&posts.length()>0)prefs().edit().putString("cached_community_posts_v1",posts.toString()).apply();
+                      runOnUiThread(()->{
+                          if(isFinishing()||!"Community".equals(tab)||feed.getParent()==null)return;
+                          if(posts.length()>0)renderCommunityPosts(feed,posts);
+                          else if(!hasCached){
+                              feed.removeAllViews();
+                              feed.addView(label("Community could not be loaded. Check your connection and tap Refresh community.",13,muted,false));
                           }
                       });
                   }).start();
               }
 
+              private void renderCommunityPosts(LinearLayout feed,JSONArray posts){
+                  feed.removeAllViews();
+                  if(posts==null||posts.length()==0){feed.addView(label("No artist posts yet. Be the first to share an update.",13,muted,false));return;}
+                  for(int i=0;i<posts.length();i++){
+                      JSONObject post=posts.optJSONObject(i);
+                      if(post==null)continue;
+                      LinearLayout item=column();
+                      item.setPadding(dp(14),dp(13),dp(14),dp(13));
+                      item.setBackground(rounded(panel,16,border));
+                      String avatar=post.optString("avatar_url","");
+                      if(!avatar.isEmpty())addRemoteAvatar(item,avatar,dp(46));
+                      item.addView(label(post.optString("artist_name","NileSoniQ Artist"),15,white,true));
+                      String when=post.optString("created_at","");
+                      if(!when.isEmpty())item.addView(label(when,10,muted,false));
+                      String body=post.optString("content","");
+                      if(!body.isEmpty()){gap(item,7);item.addView(label(body,14,white,false));}
+                      String imageUrl=post.optString("image_url","");
+                      if(!imageUrl.isEmpty())addRemoteImage(item,imageUrl,dp(220));
+                      gap(item,8);
+                      LinearLayout actions=new LinearLayout(this);
+                      actions.setOrientation(LinearLayout.HORIZONTAL);
+                      Button like=new Button(this);
+                      like.setAllCaps(false);
+                      like.setText("♡  Like");
+                      Button discuss=new Button(this);
+                      discuss.setText("Comment");
+                      discuss.setAllCaps(false);
+                      LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(0,dp(44),1);
+                      actionLp.rightMargin=dp(6);
+                      actions.addView(like,actionLp);
+                      actions.addView(discuss,new LinearLayout.LayoutParams(0,dp(44),1));
+                      item.addView(actions);
+                      final String postId=post.optString("id","");
+                      like.setEnabled(!postId.isEmpty());
+                      discuss.setEnabled(!postId.isEmpty());
+                      like.setOnClickListener(v->{
+                          if(signedInUser==null){Toast.makeText(this,"Sign in to like posts.",Toast.LENGTH_SHORT).show();screen("Profile");return;}
+                          like.setEnabled(false);
+                          new Thread(()->{
+                              try{
+                                  JSONObject body=new JSONObject();
+                                  body.put("action","react");
+                                  ApiResult result=request("POST","/api/artist/post-interactions?post_id="+urlEncode(postId),body);
+                                  if(result.code<200||result.code>=300)throw new Exception(result.body==null?"Could not like this post.":result.body.optString("error","Could not like this post."));
+                                  runOnUiThread(()->{like.setText(result.body!=null&&result.body.optBoolean("reacted")?"♥  Liked":"♡  Like");like.setEnabled(true);});
+                              }catch(Exception e){runOnUiThread(()->{like.setEnabled(true);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});}
+                          }).start();
+                      });
+                      discuss.setOnClickListener(v->openPostDiscussion(post));
+                      LinearLayout.LayoutParams itemParams=new LinearLayout.LayoutParams(-1,-2);
+                      itemParams.bottomMargin=dp(10);
+                      feed.addView(item,itemParams);
+                  }
+              }
+
+              private void myArtistPosts() {
               private void myArtistPosts() {
                   if(signedInUser==null){screen("Profile");return;}
                   heading("My Community Posts","View and manage the updates you have published.");
@@ -1212,8 +1274,33 @@ jobs:
               }
               private void loadRemoteBitmap(ImageView image,String imageUrl){loadRemoteBitmap(image,imageUrl,"covers");}
               private void loadRemoteBitmap(ImageView image,String imageUrl,String bucket){
-                  final String target=resolveImageUrl(imageUrl,bucket);if(target.isEmpty())return;
-                  new Thread(()->{HttpURLConnection c=null;try{c=(HttpURLConnection)new URL(target).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(25000);c.setInstanceFollowRedirects(true);c.setRequestProperty("Accept","image/*");int code=c.getResponseCode();if(code<200||code>=300)return;try(java.io.InputStream in=c.getInputStream()){Bitmap bitmap=BitmapFactory.decodeStream(in);if(bitmap!=null)runOnUiThread(()->{if(image.getParent()!=null)image.setImageBitmap(bitmap);});}}catch(Exception ex){Log.w("NileSoniQ","Image could not be loaded: "+target,ex);}finally{if(c!=null)c.disconnect();}}).start();
+                  final String target=resolveImageUrl(imageUrl,bucket);
+                  if(target.isEmpty())return;
+                  image.setTag(target);
+                  Bitmap cached=imageCache==null?null:imageCache.get(target);
+                  if(cached!=null){image.setImageBitmap(cached);return;}
+                  imageExecutor.execute(()->{
+                      HttpURLConnection c=null;
+                      try{
+                          c=(HttpURLConnection)new URL(target).openConnection();
+                          c.setConnectTimeout(8000);
+                          c.setReadTimeout(12000);
+                          c.setInstanceFollowRedirects(true);
+                          c.setRequestProperty("Accept","image/*");
+                          int code=c.getResponseCode();
+                          if(code<200||code>=300)return;
+                          try(java.io.InputStream in=c.getInputStream()){
+                              Bitmap bitmap=BitmapFactory.decodeStream(in);
+                              if(bitmap!=null){
+                                  if(imageCache!=null)imageCache.put(target,bitmap);
+                                  runOnUiThread(()->{
+                                      if(image.getParent()!=null&&target.equals(image.getTag()))image.setImageBitmap(bitmap);
+                                  });
+                              }
+                          }
+                      }catch(Exception ex){Log.w("NileSoniQ","Image could not be loaded: "+target,ex);}
+                      finally{if(c!=null)c.disconnect();}
+                  });
               }
 
               private void createArtistPostScreen() {
@@ -2678,16 +2765,29 @@ jobs:
                   if (!discoverRequest) {
                       String cached = prefs().getString("cached_home_songs_v1","");
                       if (!cached.isEmpty()) {
+                          try { cachedSongs = new JSONArray(cached); renderSongs(); } catch(Exception ignored) {}
+                      }
+                  } else {
+                      cachedSongs = new JSONArray();
+                      String cached = prefs().getString("cached_discover_payload_v1","");
+                      if (!cached.isEmpty()) {
                           try {
-                              cachedSongs = new JSONArray(cached);
-                              renderSongs();
+                              JSONObject envelope = new JSONObject(cached);
+                              JSONObject payload = envelope.optJSONObject("data");
+                              if (payload != null) {
+                                  JSONArray savedSongs = payload.optJSONArray("songs");
+                                  if (savedSongs != null) cachedSongs = savedSongs;
+                                  JSONArray savedArtists = payload.optJSONArray("artists");
+                                  if (savedArtists != null) loadDiscoverArtists(savedArtists);
+                                  if (cachedSongs.length() > 0) renderSongs();
+                              }
                           } catch(Exception ignored) {}
                       }
                   }
                   // Home opens immediately with its full layout. Do not show a loading
                   // message or a Play prompt while the catalogue is fetched in background.
                   // Discover may show a quiet loading hint because the user opened it intentionally.
-                  if ("Discover".equals(tab)) {
+                  if ("Discover".equals(tab) && cachedSongs.length()==0) {
                       songResults.addView(label("Finding music for you…",14,muted,false));
                   }
 
@@ -2771,6 +2871,7 @@ jobs:
                                   JSONObject rootObject=(JSONObject)parsed;
                                   JSONObject payload=rootObject.optJSONObject("data");
                                   if(discoverRequest && payload!=null) {
+                                      prefs().edit().putString("cached_discover_payload_v1",data).apply();
                                       songs=payload.optJSONArray("songs");
                                       cachedFeaturedArtists=payload.optJSONArray("artists")==null?new JSONArray():payload.optJSONArray("artists");
                                       loadDiscoverArtists(cachedFeaturedArtists);
@@ -3163,6 +3264,7 @@ jobs:
               @Override
               protected void onDestroy() {
                   releasePlayer();
+                  try { imageExecutor.shutdownNow(); } catch(Exception ignored) {}
                   super.onDestroy();
               }
           }
