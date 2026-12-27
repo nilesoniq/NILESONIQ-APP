@@ -2042,7 +2042,7 @@ jobs:
                   new Thread(() -> {
                       try {
                           String[] responses=getApiTextsParallel(
-                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url,profile_picture_url,profile_image_url,photo_url,verified,star_package_verified,is_premium,premium_expiry_date,package_expiry_date,package_name,package&eq.user_id="+urlEncode(userId)+"&limit=1",
+                              "/api/db/artists?select=*&eq.user_id="+urlEncode(userId)+"&limit=1",
                               "/api/artist/dashboard",
                               "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
                               "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
