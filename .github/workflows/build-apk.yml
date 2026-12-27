@@ -1644,12 +1644,46 @@ jobs:
 
               private String profileImageUrl() {
                   if (signedInUser == null) return "";
-                  String[] keys = {"avatar_url","profile_picture_url","profile_image_url","photo_url","avatar","picture","image_url"};
+                  String[] keys = {"avatar_url","profile_picture_url","profile_image_url","photo_url","avatar","picture","image_url","profile_photo","profile_image"};
                   for (String key : keys) {
                       String value = signedInUser.optString(key, "").trim();
                       if (value.startsWith("https://") || value.startsWith("http://")) return value;
                   }
                   return "";
+              }
+
+              private boolean jsonFlag(JSONObject object,String... keys) {
+                  if(object==null)return false;
+                  for(String key:keys){
+                      Object raw=object.opt(key);
+                      if(raw instanceof Boolean && (Boolean)raw)return true;
+                      if(raw instanceof Number && ((Number)raw).intValue()==1)return true;
+                      if(raw!=null){
+                          String value=String.valueOf(raw).trim().toLowerCase(Locale.US);
+                          if(value.equals("true")||value.equals("1")||value.equals("yes"))return true;
+                      }
+                  }
+                  return false;
+              }
+
+              private boolean artistPackageIsActive(JSONObject artist) {
+                  if(!jsonFlag(artist,"is_premium"))return false;
+                  String expiry=artist==null?"":artist.optString("premium_expiry_date",artist.optString("package_expiry_date","")).trim();
+                  if(expiry.isEmpty())return false;
+                  try{
+                      String normalized=expiry.replace(' ','T');
+                      if(normalized.length()>19)normalized=normalized.substring(0,19);
+                      java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss",Locale.US);
+                      format.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                      java.util.Date parsed=format.parse(normalized);
+                      return parsed!=null&&parsed.getTime()>System.currentTimeMillis();
+                  }catch(Exception ignored){return false;}
+              }
+
+              private boolean artistIsVerified(JSONObject artist) {
+                  if(jsonFlag(artist,"verified"))return true;
+                  String plan=artist==null?"":artist.optString("package_name",artist.optString("package","")).trim().toLowerCase(Locale.US).replace(' ','_').replace('-','_');
+                  return plan.equals("star")&&jsonFlag(artist,"star_package_verified")&&artistPackageIsActive(artist);
               }
 
               private void addArtistProfile(String artistName, String email) {
@@ -1660,70 +1694,91 @@ jobs:
                   String bio=profile.optString("bio","").trim();
                   String imageUrl=profileImageUrl();
 
-                  LinearLayout box=column();
-                  box.setBackground(rounded(panel,18,border));
-                  box.setPadding(dp(16),dp(16),dp(16),dp(16));
+                  LinearLayout card=new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setPadding(dp(17),dp(17),dp(17),dp(17));
+                  card.setBackground(rounded(Color.rgb(22,22,22),22,Color.rgb(65,65,65)));
 
-                  LinearLayout top=new LinearLayout(this);
-                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  LinearLayout hero=new LinearLayout(this);
+                  hero.setGravity(Gravity.CENTER_VERTICAL);
                   ImageView avatar=new ImageView(this);
                   avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                  makeCircular(avatar,Color.rgb(255,224,194));
-                  TextView initial=label(getInitialsForArtist(displayName),27,orange,true);
-                  initial.setGravity(Gravity.CENTER);
+                  makeCircular(avatar,orange);
                   LinearLayout avatarWrap=new LinearLayout(this);
                   avatarWrap.setGravity(Gravity.CENTER);
-                  avatarWrap.setBackground(rounded(Color.rgb(36,36,36),60,orange));
-                  avatarWrap.addView(initial,new LinearLayout.LayoutParams(dp(88),dp(88)));
-                  top.addView(avatarWrap,new LinearLayout.LayoutParams(dp(94),dp(94)));
+                  avatarWrap.setBackground(rounded(Color.rgb(38,30,25),60,orange));
+                  TextView initial=label(getInitialsForArtist(displayName),28,orange,true);
+                  initial.setGravity(Gravity.CENTER);
+                  avatarWrap.addView(initial,new LinearLayout.LayoutParams(dp(86),dp(86)));
+                  hero.addView(avatarWrap,new LinearLayout.LayoutParams(dp(94),dp(94)));
 
-                  LinearLayout details=column();
-                  details.setPadding(dp(14),0,0,0);
-                  details.addView(label("ARTIST PROFILE",10,orange,true));
-                  gap(details,5);
-                  details.addView(label(displayName,20,white,true));
-                  gap(details,4);
-                  details.addView(label(email,12,muted,false));
-                  top.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-                  box.addView(top);
+                  LinearLayout identity=column();
+                  identity.setPadding(dp(14),0,0,0);
+                  identity.addView(label("ARTIST ACCOUNT",10,orange,true));
+                  gap(identity,5);
+                  TextView name=label(displayName,21,white,true);
+                  name.setMaxLines(2);
+                  identity.addView(name);
+                  gap(identity,4);
+                  identity.addView(label(email,11,muted,false));
+                  hero.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
+                  card.addView(hero);
+
+                  LinearLayout badges=new LinearLayout(this);
+                  badges.setGravity(Gravity.CENTER_VERTICAL);
+                  badges.setOrientation(LinearLayout.HORIZONTAL);
+                  badges.setPadding(0,dp(13),0,dp(2));
+                  boolean verified=artistIsVerified(profile);
+                  String plan=profile.optString("package_name",profile.optString("package",currentPackageCode)).trim().toLowerCase(Locale.US).replace(' ','_').replace('-','_');
+                  if(verified)addInlineProfileBadge(badges,"✓ VERIFIED",Color.rgb(24,105,190),Color.WHITE);
+                  if(!plan.isEmpty()&&!plan.equals("free"))addInlineProfileBadge(badges,"✦ "+plan.replace('_',' ').toUpperCase(Locale.US),Color.rgb(72,48,32),Color.rgb(255,218,180));
+                  if(badges.getChildCount()>0)card.addView(badges);
 
                   if(!location.isEmpty()){
-                      gap(box,10);
-                      box.addView(label("📍 "+location,12,muted,false));
+                      gap(card,10);
+                      card.addView(label("⌖  "+location,12,muted,false));
                   }
                   if(!bio.isEmpty()){
-                      gap(box,8);
+                      gap(card,9);
                       String shortBio=bio.length()>220?bio.substring(0,217).trim()+"…":bio;
-                      TextView biography=label(shortBio,13,muted,false);
-                      biography.setLineSpacing(dp(2),1f);
-                      box.addView(biography);
+                      TextView biography=label(shortBio,13,Color.rgb(205,205,205),false);
+                      biography.setLineSpacing(dp(3),1f);
+                      card.addView(biography);
                   }else{
-                      gap(box,8);
-                      box.addView(label("Add a biography to tell listeners about your music.",12,muted,false));
+                      gap(card,9);
+                      card.addView(label("Your artist biography will appear here. Add one to introduce your sound.",12,muted,false));
                   }
 
-                  gap(box,14);
-                  LinearLayout buttons=new LinearLayout(this);
-                  buttons.setGravity(Gravity.CENTER_VERTICAL);
-                  buttons.setOrientation(LinearLayout.HORIZONTAL);
-                  addProfileActionButton(buttons,"Upload Song",()->songUploadScreen());
-                  addProfileActionButton(buttons,"Withdraw",()->withdrawalScreen());
-                  addProfileActionButton(buttons,"Edit Profile",()->editArtistProfile());
-                  box.addView(buttons);
+                  gap(card,15);
+                  View divider=new View(this);
+                  divider.setBackgroundColor(Color.rgb(58,58,58));
+                  card.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+                  gap(card,12);
+                  LinearLayout actions=new LinearLayout(this);
+                  actions.setGravity(Gravity.CENTER_VERTICAL);
+                  addProfileActionButton(actions,"＋ Upload",()->songUploadScreen());
+                  addProfileActionButton(actions,"Wallet",()->withdrawalScreen());
+                  addProfileActionButton(actions,"Edit profile",()->editArtistProfile());
+                  card.addView(actions);
 
                   LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
-                  params.bottomMargin=dp(10);
-                  content.addView(box,params);
+                  params.bottomMargin=dp(12);
+                  content.addView(card,params);
 
                   if(!imageUrl.isEmpty()){
                       new Thread(()->{
                           HttpURLConnection conn=null;
                           try{
                               conn=(HttpURLConnection)new URL(imageUrl).openConnection();
-                              conn.setConnectTimeout(4500);
-                              conn.setReadTimeout(4500);
+                              conn.setConnectTimeout(6500);
+                              conn.setReadTimeout(6500);
                               conn.setInstanceFollowRedirects(true);
-                              Bitmap bitmap=BitmapFactory.decodeStream(conn.getInputStream());
+                              BitmapFactory.Options options=new BitmapFactory.Options();
+                              options.inSampleSize=2;
+                              Bitmap bitmap;
+                              try(java.io.InputStream stream=conn.getInputStream()){
+                                  bitmap=BitmapFactory.decodeStream(stream,null,options);
+                              }
                               if(bitmap!=null)runOnUiThread(()->{
                                   if(avatarWrap.getParent()!=null){
                                       avatarWrap.removeAllViews();
@@ -1731,12 +1786,22 @@ jobs:
                                       image.setImageBitmap(bitmap);
                                       image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                                       makeCircular(image,orange);
-                                      avatarWrap.addView(image,new LinearLayout.LayoutParams(dp(88),dp(88)));
+                                      avatarWrap.addView(image,new LinearLayout.LayoutParams(dp(86),dp(86)));
                                   }
                               });
-                          }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+                          }catch(Exception error){Log.w("NileSoniQ","Artist avatar could not be loaded: "+imageUrl,error);}finally{if(conn!=null)conn.disconnect();}
                       }).start();
                   }
+              }
+
+              private void addInlineProfileBadge(LinearLayout parent,String textValue,int backgroundColor,int textColor){
+                  TextView badge=label(textValue,10,textColor,true);
+                  badge.setGravity(Gravity.CENTER);
+                  badge.setPadding(dp(10),dp(6),dp(10),dp(6));
+                  badge.setBackground(rounded(backgroundColor,20,backgroundColor));
+                  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
+                  p.rightMargin=dp(7);
+                  parent.addView(badge,p);
               }
 
               private String getInitialsForArtist(String name){
@@ -1977,7 +2042,7 @@ jobs:
                   new Thread(() -> {
                       try {
                           String[] responses=getApiTextsParallel(
-                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url,verified,package_name,package&eq.user_id="+urlEncode(userId)+"&limit=1",
+                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url,profile_picture_url,profile_image_url,photo_url,verified,star_package_verified,is_premium,premium_expiry_date,package_expiry_date,package_name,package&eq.user_id="+urlEncode(userId)+"&limit=1",
                               "/api/artist/dashboard",
                               "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
                               "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
@@ -2032,7 +2097,15 @@ jobs:
                                       signedInUser.put("name",resolvedArtist.optString("name",artistName));
                                       signedInUser.put("bio",resolvedArtist.optString("bio",""));
                                       signedInUser.put("location",resolvedArtist.optString("location","Uganda"));
-                                      signedInUser.put("avatar_url",resolvedArtist.optString("avatar_url",""));
+                                      String photo=resolvedArtist.optString("avatar_url","");
+                                      if(photo.trim().isEmpty())photo=resolvedArtist.optString("profile_picture_url",resolvedArtist.optString("profile_image_url",resolvedArtist.optString("photo_url","")));
+                                      if(!photo.trim().isEmpty())signedInUser.put("avatar_url",photo);
+                                      signedInUser.put("verified",resolvedArtist.opt("verified"));
+                                      signedInUser.put("star_package_verified",resolvedArtist.opt("star_package_verified"));
+                                      signedInUser.put("is_premium",resolvedArtist.opt("is_premium"));
+                                      signedInUser.put("premium_expiry_date",resolvedArtist.optString("premium_expiry_date",""));
+                                      signedInUser.put("package_expiry_date",resolvedArtist.optString("package_expiry_date",""));
+                                      signedInUser.put("package_name",resolvedArtist.optString("package_name",resolvedArtist.optString("package","")));
                                   }catch(Exception ignored){}
                               }
                               content.removeAllViews();
@@ -2199,7 +2272,7 @@ jobs:
                   badges.setOrientation(LinearLayout.HORIZONTAL);
                   badges.setGravity(Gravity.CENTER_VERTICAL);
                   badges.setPadding(dp(2),dp(1),dp(2),dp(8));
-                  boolean verified=artist!=null && artist.optBoolean("verified",false);
+                  boolean verified=artistIsVerified(artist);
                   String packageName=artist==null?"":artist.optString("package_name",artist.optString("package",""));
                   if(packageName.trim().isEmpty())packageName=fallbackPackage;
                   packageName=packageName.trim().toLowerCase(Locale.US).replace(' ','_').replace('-','_');
