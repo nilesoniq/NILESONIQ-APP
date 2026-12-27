@@ -1017,7 +1017,6 @@ jobs:
               }
 
               private void myArtistPosts() {
-              private void myArtistPosts() {
                   if(signedInUser==null){screen("Profile");return;}
                   heading("My Community Posts","View and manage the updates you have published.");
                   action("Back to Artist Dashboard",this::artistDashboard);
