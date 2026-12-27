@@ -714,20 +714,61 @@ jobs:
               }
 
               private void playerScreen() {
-                  heading("Now Playing", "Your music, beautifully presented.");
+                  heading("NileSoniQ Player", "Your music, on a disc of its own.");
                   LinearLayout playerPanel = column();
                   playerPanel.setGravity(Gravity.CENTER_HORIZONTAL);
                   playerPanel.setPadding(dp(14),dp(18),dp(14),dp(18));
                   playerPanel.setBackground(rounded(panel,20,border));
-                  playerAlbumArt = new ImageView(this);
-                  makeCircular(playerAlbumArt, Color.rgb(55,43,34));
-                  playerAlbumArt.setImageResource(android.R.drawable.ic_media_play);
-                  LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(dp(238),dp(238));
-                  artParams.bottomMargin = dp(20);
+
+                  // Branded compact-disc artwork: the full disc rotates while music is playing.
+                  playerAlbumArt = new View(this) {
+                      private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                      @Override protected void onDraw(android.graphics.Canvas canvas) {
+                          super.onDraw(canvas);
+                          float cx=getWidth()/2f, cy=getHeight()/2f;
+                          float radius=Math.min(getWidth(),getHeight())*.46f;
+                          paint.setShader(new android.graphics.RadialGradient(cx-radius*.24f,cy-radius*.28f,radius*1.65f,
+                              new int[]{Color.rgb(105,105,108),Color.rgb(35,36,40),Color.rgb(8,9,12)},
+                              new float[]{0f,.58f,1f},android.graphics.Shader.TileMode.CLAMP));
+                          canvas.drawCircle(cx,cy,radius,paint);
+                          paint.setShader(null);
+                          paint.setStyle(android.graphics.Paint.Style.STROKE);
+                          for(int n=1;n<=13;n++){
+                              paint.setStrokeWidth(n%3==0?dp(1.2f):dp(.65f));
+                              paint.setColor(n%2==0?0x665F6268:0x557F8288);
+                              canvas.drawCircle(cx,cy,radius*(.43f+n*.041f),paint);
+                          }
+                          paint.setStrokeWidth(dp(2));
+                          paint.setColor(0x99D7D7D7);
+                          canvas.drawCircle(cx,cy,radius*.96f,paint);
+                          paint.setStyle(android.graphics.Paint.Style.FILL);
+                          paint.setShader(new android.graphics.LinearGradient(cx-radius*.3f,cy-radius*.3f,cx+radius*.3f,cy+radius*.3f,
+                              new int[]{Color.rgb(255,174,75),Color.rgb(164,73,28),Color.rgb(72,32,20)},
+                              null,android.graphics.Shader.TileMode.CLAMP));
+                          canvas.drawCircle(cx,cy,radius*.37f,paint);
+                          paint.setShader(null);
+                          paint.setStyle(android.graphics.Paint.Style.STROKE);
+                          paint.setStrokeWidth(dp(2));
+                          paint.setColor(0xCCFFD19A);
+                          canvas.drawCircle(cx,cy,radius*.37f,paint);
+                          paint.setStyle(android.graphics.Paint.Style.FILL);
+                          paint.setColor(Color.WHITE);
+                          paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+                          paint.setTypeface(android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD));
+                          paint.setTextSize(radius*.19f);
+                          canvas.drawText("NILESONIQ",cx,cy+paint.getTextSize()*.34f,paint);
+                          paint.setColor(0xFFE9B987);
+                          canvas.drawCircle(cx,cy,radius*.045f,paint);
+                          paint.setColor(Color.rgb(20,20,22));
+                          canvas.drawCircle(cx,cy,radius*.018f,paint);
+                      }
+                  };
+                  LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(dp(258),dp(258));
+                  artParams.bottomMargin = dp(22);
                   playerPanel.addView(playerAlbumArt,artParams);
-                  if (!currentCoverUrl.isEmpty()) loadRemoteBitmap(playerAlbumArt,currentCoverUrl,"covers");
                   if (playing) startAlbumRotation();
                   else playerAlbumArt.clearAnimation();
+
                   TextView nowTitle = label(title.isEmpty()?"Choose a song to begin":title,21,white,true);
                   nowTitle.setGravity(Gravity.CENTER);
                   playerPanel.addView(nowTitle);
