@@ -721,7 +721,7 @@ jobs:
                   playerPanel.setBackground(rounded(panel,20,border));
 
                   // Branded compact-disc artwork: the full disc rotates while music is playing.
-                  playerAlbumArt = new View(this) {
+                  playerAlbumArt = new ImageView(this) {
                       private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                       @Override protected void onDraw(android.graphics.Canvas canvas) {
                           super.onDraw(canvas);
@@ -734,7 +734,7 @@ jobs:
                           paint.setShader(null);
                           paint.setStyle(android.graphics.Paint.Style.STROKE);
                           for(int n=1;n<=13;n++){
-                              paint.setStrokeWidth(n%3==0?dp(1.2f):dp(.65f));
+                              paint.setStrokeWidth(dp(1));
                               paint.setColor(n%2==0?0x665F6268:0x557F8288);
                               canvas.drawCircle(cx,cy,radius*(.43f+n*.041f),paint);
                           }
