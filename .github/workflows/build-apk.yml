@@ -1005,7 +1005,7 @@ jobs:
                                   body.put("action","react");
                                   ApiResult result=request("POST","/api/artist/post-interactions?post_id="+urlEncode(postId),body);
                                   if(result.code<200||result.code>=300)throw new Exception(result.body==null?"Could not like this post.":result.body.optString("error","Could not like this post."));
-                                  runOnUiThread(()->{like.setText(result.body!=null&&result.body.optBoolean("reacted")?"♥  Liked":"♡  Like");like.setEnabled(true);});
+                                  runOnUiThread(()->{like.setText((result.body!=null&&result.body.optBoolean("reacted")?"♥  Liked":"♡  Like")+"  ·  "+(result.body==null?0:result.body.optInt("reaction_count",0)));like.setEnabled(true);});
                               }catch(Exception e){runOnUiThread(()->{like.setEnabled(true);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});}
                           }).start();
                       });
