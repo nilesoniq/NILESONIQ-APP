@@ -975,8 +975,8 @@ jobs:
                       item.addView(label(post.optString("artist_name","NileSoniQ Artist"),15,white,true));
                       String when=post.optString("created_at","");
                       if(!when.isEmpty())item.addView(label(when,10,muted,false));
-                      String body=post.optString("content","");
-                      if(!body.isEmpty()){gap(item,7);item.addView(label(body,14,white,false));}
+                      String postText=post.optString("content","");
+                      if(!postText.isEmpty()){gap(item,7);item.addView(label(postText,14,white,false));}
                       String imageUrl=post.optString("image_url","");
                       if(!imageUrl.isEmpty())addRemoteImage(item,imageUrl,dp(220));
                       gap(item,8);
