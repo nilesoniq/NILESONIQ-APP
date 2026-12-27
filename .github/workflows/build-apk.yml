@@ -1920,7 +1920,7 @@ jobs:
                   new Thread(() -> {
                       try {
                           String[] responses=getApiTextsParallel(
-                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1",
+                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url,verified,package_name,package&eq.user_id="+urlEncode(userId)+"&limit=1",
                               "/api/artist/dashboard",
                               "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
                               "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
@@ -1995,6 +1995,7 @@ jobs:
 
                               String displayName=resolvedArtist==null?artistName:resolvedArtist.optString("name",artistName);
                               addArtistProfile(displayName.isEmpty()?email:displayName,email);
+                              addArtistAccountBadges(resolvedArtist,packageCode);
                               gap(content,8);
 
                               LinearLayout profileActions=new LinearLayout(this);
@@ -2133,6 +2134,40 @@ jobs:
                           });
                       }
                   }).start();
+              }
+
+
+              private void addArtistAccountBadges(JSONObject artist,String fallbackPackage) {
+                  LinearLayout badges=new LinearLayout(this);
+                  badges.setOrientation(LinearLayout.HORIZONTAL);
+                  badges.setGravity(Gravity.CENTER_VERTICAL);
+                  badges.setPadding(dp(2),dp(1),dp(2),dp(8));
+                  boolean verified=artist!=null && artist.optBoolean("verified",false);
+                  String packageName=artist==null?"":artist.optString("package_name",artist.optString("package",""));
+                  if(packageName.trim().isEmpty())packageName=fallbackPackage;
+                  packageName=packageName.trim().toLowerCase(Locale.US).replace(' ','_').replace('-','_');
+                  if(verified) {
+                      TextView verifiedBadge=label("✓ VERIFIED",10,Color.WHITE,true);
+                      verifiedBadge.setGravity(Gravity.CENTER);
+                      verifiedBadge.setPadding(dp(9),dp(5),dp(9),dp(5));
+                      verifiedBadge.setBackground(rounded(Color.rgb(25,118,210),18,Color.rgb(25,118,210)));
+                      LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-2,-2);
+                      vp.rightMargin=dp(7);
+                      badges.addView(verifiedBadge,vp);
+                  }
+                  if(!packageName.isEmpty()&&!packageName.equals("free")) {
+                      String plan=packageName.replace('_',' ').toUpperCase(Locale.US)+" PLAN";
+                      TextView packageBadge=label("✦ "+plan,10,Color.rgb(255,224,190),true);
+                      packageBadge.setGravity(Gravity.CENTER);
+                      packageBadge.setPadding(dp(9),dp(5),dp(9),dp(5));
+                      packageBadge.setBackground(rounded(Color.rgb(74,48,31),18,Color.rgb(130,83,48)));
+                      badges.addView(packageBadge,new LinearLayout.LayoutParams(-2,-2));
+                  }
+                  if(badges.getChildCount()>0) {
+                      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);
+                      bp.bottomMargin=dp(7);
+                      content.addView(badges,bp);
+                  }
               }
 
               private void sectionTitle(String title) {
