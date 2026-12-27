@@ -1909,316 +1909,277 @@ jobs:
                       screen("Profile");
                       return;
                   }
-                  heading("Artist Dashboard","Your songs, performance and earnings");
-                  card("Loading dashboard…","Fetching records linked to your signed-in account.");
+
                   final String userId = signedInUser.optString("id", signedInUser.optString("user_id",""));
                   final String email = signedInUser.optString("email","Artist account");
                   final String artistName = signedInUser.optString("artist_name", signedInUser.optString("name",""));
                   content.removeAllViews();
-                  heading("Artist Dashboard","Your songs, performance and earnings");
-                  addArtistProfile(artistName.isEmpty()?email:artistName, email);
-                  card("Song submissions","Loading song statuses and play counts…");
-                  card("Earnings & withdrawals","Loading existing wallet and payout records…");
+                  heading("Artist Studio","Your music. Your audience. Your progress.");
+                  card("Preparing your studio…","Your latest artist data is loading. Existing account records are not being changed.");
+
                   new Thread(() -> {
                       try {
-                      // The signed-in account ID and the artist profile ID are not necessarily
-                      // the same. Resolve the artist row first, then use its ID for artist_id filters.
-                      String[] dashboardResponses=getApiTextsParallel(
-                          "/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1",
-                          "/api/artist/dashboard",
-                          "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
-                          "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
-                          "/api/payments/premium-subscription");
-                      String artistRaw=dashboardResponses[0];
-                      JSONArray artistRows = dataArray(artistRaw);
-                      String artistId = userId;
-                      if (artistRows.length() > 0) {
-                          JSONObject artistRow = artistRows.optJSONObject(0);
-                          if (artistRow != null && !artistRow.optString("id", "").trim().isEmpty()) {
-                              artistId = artistRow.optString("id").trim();
-                          }
-                      }
-                      final String resolvedArtistId = artistId;
-                      final JSONObject resolvedArtist = artistRows.optJSONObject(0);
-                      // Use the Worker-owned dashboard calculation and ownership filters.
-                      // This keeps package-specific earnings and the correct artist/user IDs in sync.
-                      String dashboardRaw = dashboardResponses[1];
-                      JSONObject dashboardEnvelope = null;
-                      JSONObject dashboardData = null;
-                      JSONObject dashboardStats = null;
-                      try {
-                          dashboardEnvelope = new JSONObject(dashboardRaw);
-                          dashboardData = dashboardEnvelope.optJSONObject("data");
-                          dashboardStats = dashboardData == null ? null : dashboardData.optJSONObject("stats");
-                      } catch (Exception ignored) {}
-                      JSONArray returnedSongs = dashboardData == null ? null : dashboardData.optJSONArray("songs");
-                      final JSONArray songs = returnedSongs == null ? new JSONArray() : returnedSongs;
-                      String payoutsRaw = dashboardResponses[2];
-                      String withdrawalsRaw = dashboardResponses[3];
-                      String packageRaw = dashboardResponses[4];
-                      JSONObject packageData = null;
-                      try { packageData = new JSONObject(packageRaw); } catch (Exception ignored) {}
-                      String returnedPackageCode = packageData == null ? "free" : packageData.optString("packageCode", "free").trim().toLowerCase(Locale.US);
-                      final String packageCode = returnedPackageCode.isEmpty() ? "free" : returnedPackageCode;
-                      int withdrawalMinimum = packageCode.equals("star") ? 1000 : packageCode.equals("hit_maker") ? 3000 : packageCode.equals("hustler") ? 5000 : packageCode.equals("premium") ? 7000 : 10000;
-                      JSONArray payouts = dataArray(payoutsRaw);
-                      JSONArray withdrawals = dataArray(withdrawalsRaw);
-                      int approved=0, pending=0, rejected=0;
-                      long plays=0;
-                      StringBuilder list = new StringBuilder();
-                      for (int i=0;i<songs.length();i++) {
-                          JSONObject song=songs.optJSONObject(i);
-                          if (song==null) continue;
-                          String status=song.optString("review_status","").toLowerCase();
-                          boolean isApproved=song.optBoolean("approved",false);
-                          if (isApproved || status.equals("approved")) approved++;
-                          else if (status.equals("rejected")) rejected++;
-                          else pending++;
-                          plays += song.optLong("plays",0);
-                          if (list.length()<6500) {
-                              if (list.length()>0) list.append("\n\n");
-                              list.append(song.optString("title","Untitled song"));
-                              list.append("\nStatus: ").append(isApproved?"Approved":(status.equals("rejected")?"Rejected":"Pending review"));
-                              list.append("\nPlays: ").append(song.optLong("plays",0));
-                          }
-                      }
-                      long approvedPlays=0;
-                      for(int i=0;i<songs.length();i++) {
-                          JSONObject song=songs.optJSONObject(i);
-                          if(song!=null && (song.optBoolean("approved",false) || "approved".equalsIgnoreCase(song.optString("review_status","")))) {
-                              approvedPlays += Math.max(0,song.optLong("plays",0));
-                          }
-                      }
-                      double grossEarnings=dashboardStats == null ? 0 : Math.max(0,dashboardStats.optDouble("earnings",0));
-                      double balance=dashboardStats == null ? 0 : Math.max(0,dashboardStats.optDouble("availableBalance",0));
-                      double withdrawn=dashboardStats == null ? 0 : Math.max(0,dashboardStats.optDouble("amountWithdrawn",0));
-                      if (dashboardStats != null) {
-                          plays = dashboardStats.optLong("totalPlays",plays);
-                          approvedPlays = dashboardStats.optLong("approvedPlays",approvedPlays);
-                      }
-                      int pendingWithdrawals=0;
-                      for(int i=0;i<withdrawals.length();i++) {
-                          JSONObject w=withdrawals.optJSONObject(i); if(w==null) continue;
-                          String st=w.optString("status","").toLowerCase(Locale.US);
-                          if(st.equals("pending")||st.equals("processing")) pendingWithdrawals++;
-                      }
-                      final String packageLabel=packageCode.replace('_',' ');
-                      final String songSummary="Songs: "+songs.length()+"\nApproved: "+approved+"\nPending review: "+pending+"\nRejected: "+rejected+"\nRecorded plays: "+plays+"\nApproved-song plays used for earnings: "+approvedPlays;
-                      final String earnings="Package: "+packageLabel+"\nEstimated artist net earnings: UGX "+money(grossEarnings)+"\nAvailable balance: UGX "+money(balance)+"\nAmount recorded as paid: UGX "+money(withdrawn)+"\nPending withdrawal requests: "+pendingWithdrawals+"\nMinimum withdrawal: UGX "+money(withdrawalMinimum);
-                      final String songList=list.length()==0?"No song records were returned for this account.":list.toString();
-                      final double finalBalance = balance;
-                      final double finalWithdrawn = withdrawn;
-                      final double finalTotalEarned = grossEarnings;
-                      final long finalPlays = plays;
-                      final int finalApproved = approved;
-                      final int finalPending = pending;
-                      final int finalRejected = rejected;
-                      runOnUiThread(() -> {
-                          if(isFinishing() || signedInUser==null || !tab.equals("Profile")) return;
-                          if (resolvedArtist != null) {
-                              try {
-                                  signedInUser.put("artist_id", resolvedArtist.optString("id", resolvedArtistId));
-                                  signedInUser.put("artist_name", resolvedArtist.optString("name", artistName));
-                                  signedInUser.put("name", resolvedArtist.optString("name", artistName));
-                                  signedInUser.put("bio", resolvedArtist.optString("bio", ""));
-                                  signedInUser.put("location", resolvedArtist.optString("location", "Uganda"));
-                                  signedInUser.put("avatar_url", resolvedArtist.optString("avatar_url", ""));
-                              } catch (Exception ignored) {}
-                          }
-                          content.removeAllViews();
-                          currentPackageCode = packageCode;
-                          currentWithdrawalMinimum = withdrawalMinimum;
-                          heading("Artist Dashboard","Your songs, performance and earnings");
-                          String shownArtistName = resolvedArtist == null ? artistName : resolvedArtist.optString("name", artistName);
-                          addArtistProfile(shownArtistName.isEmpty()?email:shownArtistName, email);
-                          LinearLayout topActions = new LinearLayout(this);
-                          topActions.setOrientation(LinearLayout.HORIZONTAL);
-                          View spacer = new View(this);
-                          topActions.addView(spacer, new LinearLayout.LayoutParams(0, dp(44), 1));
-                          Button notificationsButton = new Button(this);
-                          notificationsButton.setText("♧");
-                          notificationsButton.setText("🔔");
-                          notificationsButton.setContentDescription("Artist notifications");
-                          notificationsButton.setTextSize(20);
-                          notificationsButton.setAllCaps(false);
-                          notificationsButton.setTextColor(orange);
-                          notificationsButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-                          notificationsButton.setOnClickListener(v -> artistNotifications(songSummary, earnings, payouts, withdrawals, songs));
-                          topActions.addView(notificationsButton, new LinearLayout.LayoutParams(dp(48), dp(44)));
-                          Button settingsButton = new Button(this);
-                          settingsButton.setText("⚙");
-                          settingsButton.setContentDescription("Artist settings");
-                          settingsButton.setTextSize(23);
-                          settingsButton.setAllCaps(false);
-                          settingsButton.setTextColor(orange);
-                          settingsButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-                          settingsButton.setOnClickListener(v -> artistSettings());
-                          topActions.addView(settingsButton, new LinearLayout.LayoutParams(dp(48), dp(44)));
-                          Button editProfileButton = new Button(this);
-                          editProfileButton.setText("Edit Profile  ✎"); editProfileButton.setAllCaps(false);
-                          editProfileButton.setTextColor(orange);
-                          editProfileButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-                          editProfileButton.setOnClickListener(v -> editArtistProfile());
-                          topActions.addView(editProfileButton, new LinearLayout.LayoutParams(-2, dp(44)));
-                          LinearLayout.LayoutParams topActionsParams = new LinearLayout.LayoutParams(-1, dp(44));
-                          topActionsParams.bottomMargin = dp(12);
-                          content.addView(topActions, topActionsParams);
-                          LinearLayout verification = column();
-                          verification.setBackground(rounded(panel,14,border));
-                          verification.setPadding(dp(14),dp(12),dp(14),dp(12));
-                          verification.addView(label("★  Upgrade Your Artist Package",15,white,true));
-                          gap(verification,4);
-                          verification.addView(label("Unlock more monthly uploads, higher earnings rates and stronger artist visibility.",12,muted,false));
-                          Button upgradeButton=new Button(this);
-                          upgradeButton.setText("Upgrade Package"); upgradeButton.setAllCaps(false);
-                          upgradeButton.setTextColor(orange);
-                          upgradeButton.setOnClickListener(v -> packageUpgradeScreen());
-                          verification.addView(upgradeButton);
-                          LinearLayout.LayoutParams verifyParams=new LinearLayout.LayoutParams(-1,-2);
-                          verifyParams.bottomMargin=dp(12);
-                          content.addView(verification,verifyParams);
-                          action("My Community Posts",this::myArtistPosts);
-                          action("Messages — Chat with Artists",this::artistMessages);
-                          // Dashboard summary cards follow the supplied reference while using only live API totals.
-                          LinearLayout stats = new LinearLayout(this);
-                          stats.setOrientation(LinearLayout.HORIZONTAL);
-                          stats.setGravity(Gravity.CENTER_VERTICAL);
-                          stats.addView(statCard("Total Earnings", "UGX " + money(finalTotalEarned), true), new LinearLayout.LayoutParams(0,-1,1));
-                          LinearLayout.LayoutParams statGap = new LinearLayout.LayoutParams(0,-1,1);
-                          statGap.leftMargin = dp(7); statGap.rightMargin = dp(7);
-                          View playsCard = statCard("Total Plays", String.valueOf(finalPlays), false);
-                          playsCard.setOnClickListener(v -> dashboardPlaysStats(songs, finalPlays, finalApproved, finalPending, finalRejected));
-                          playsCard.setClickable(true);
-                          stats.addView(playsCard, statGap);
-                          stats.addView(statCard("Balance Available", "UGX " + money(finalBalance), false), new LinearLayout.LayoutParams(0,-1,1));
-                          LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(-1,dp(112));
-                          statsParams.bottomMargin = dp(14);
-                          content.addView(stats,statsParams);
-                          // Earnings performance panel styled after the supplied artist dashboard reference.
-                          LinearLayout chartPanel = column();
-                          chartPanel.setBackground(rounded(panel,16,border));
-                          chartPanel.setElevation(dp(2));
-                          chartPanel.setPadding(dp(15),dp(14),dp(15),dp(14));
-                          LinearLayout chartTitleRow = new LinearLayout(this);
-                          chartTitleRow.setGravity(Gravity.CENTER_VERTICAL);
-                          chartTitleRow.addView(label("Earnings — Last 7 Days",17,white,true),new LinearLayout.LayoutParams(0,-2,1));
-                          TextView chartPeriod = label("7 days",12,orange,true);
-                          chartTitleRow.addView(chartPeriod);
-                          chartPanel.addView(chartTitleRow);
-                          gap(chartPanel,12);
-                          TextView chartMessage = label("Estimated earnings overview",12,muted,false);
-                          chartPanel.addView(chartMessage);
-                          View earningsGraph = new View(this) {
-                              private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                              @Override protected void onDraw(android.graphics.Canvas canvas) {
-                                  super.onDraw(canvas);
-                                  float left=dp(34), right=getWidth()-dp(8), top=dp(12), bottom=getHeight()-dp(25);
-                                  if (right<=left || bottom<=top) return;
-                                  paint.setStrokeWidth(dp(1)); paint.setColor(border);
-                                  for(int i=0;i<4;i++){ float y=top+(bottom-top)*i/3f; canvas.drawLine(left,y,right,y,paint); }
-                                  paint.setTextSize(dp(10)); paint.setColor(muted);
-                                  String[] labels={"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
-                                  for(int i=0;i<labels.length;i++) canvas.drawText(labels[i],left+(right-left)*i/6f-dp(8),getHeight()-dp(5),paint);
-                                  // The current API supplies lifetime plays and wallet totals, not dated daily earnings.
-                                  // Draw a neutral zero-baseline chart until real dated earnings records are available.
-                                  paint.setColor(orange); paint.setStrokeWidth(dp(2));
-                                  canvas.drawLine(left,bottom,right,bottom,paint);
-                                  paint.setStyle(android.graphics.Paint.Style.FILL);
-                                  canvas.drawCircle(left,bottom,dp(3),paint);
-                                  canvas.drawCircle(right,bottom,dp(3),paint);
-                              }
-                          };
-                          chartPanel.addView(earningsGraph,new LinearLayout.LayoutParams(-1,dp(125)));
-                          TextView chartNote=label("Daily estimates will appear when dated earnings data is available. No values are invented.",10,muted,false);
-                          chartPanel.addView(chartNote);
-                          LinearLayout.LayoutParams chartParams = new LinearLayout.LayoutParams(-1,-2);
-                          chartParams.bottomMargin = dp(14);
-                          content.addView(chartPanel,chartParams);
+                          String[] responses=getApiTextsParallel(
+                              "/api/db/artists?select=id,user_id,name,bio,location,avatar_url&eq.user_id="+urlEncode(userId)+"&limit=1",
+                              "/api/artist/dashboard",
+                              "/api/db/artist_payouts?select=id,amount,status,created_at&order=created_at.desc&limit=100",
+                              "/api/db/withdrawal_requests?select=id,amount,status,created_at&order=created_at.desc&limit=100",
+                              "/api/payments/premium-subscription");
 
-                          // Recent Transactions lists actual payout and withdrawal records, never song rows.
-                          LinearLayout recentPanel = column();
-                          recentPanel.setBackground(rounded(panel,16,border));
-                          recentPanel.setElevation(dp(2));
-                          recentPanel.setPadding(dp(15),dp(14),dp(15),dp(8));
-                          LinearLayout recentHeading = new LinearLayout(this);
-                          recentHeading.setGravity(Gravity.CENTER_VERTICAL);
-                          recentHeading.addView(label("Recent Transactions",18,white,true),new LinearLayout.LayoutParams(0,-2,1));
-                          final String[] transactionListHolder = {"No payout or withdrawal transaction records were returned for this account."};
-                          TextView seeAll = label("See all",14,orange,true);
-                          seeAll.setOnClickListener(v -> dashboardDetail("Recent Transactions", transactionListHolder[0]));
-                          recentHeading.addView(seeAll);
-                          recentPanel.addView(recentHeading);
-                          gap(recentPanel,8);
-                          JSONArray transactions = new JSONArray();
-                          for(int ti=0;ti<payouts.length();ti++){
-                              JSONObject t=payouts.optJSONObject(ti);
-                              if(t!=null){ JSONObject row=new JSONObject(); try{row.put("kind","Payout");row.put("amount",t.optDouble("amount",0));row.put("status",t.optString("status","Unknown"));row.put("created_at",t.optString("created_at",""));}catch(Exception ignored){} transactions.put(row); }
-                          }
-                          for(int ti=0;ti<withdrawals.length();ti++){
-                              JSONObject t=withdrawals.optJSONObject(ti);
-                              if(t!=null){ JSONObject row=new JSONObject(); try{row.put("kind","Withdrawal");row.put("amount",t.optDouble("amount",0));row.put("status",t.optString("status","Unknown"));row.put("created_at",t.optString("created_at",""));}catch(Exception ignored){} transactions.put(row); }
-                          }
-                          StringBuilder transactionText=new StringBuilder();
-                          int shown=0;
-                          for(int ti=0;ti<transactions.length() && shown<5;ti++){
-                              JSONObject tx=transactions.optJSONObject(ti); if(tx==null) continue;
-                              String kind=tx.optString("kind","Transaction");
-                              String status=tx.optString("status","Unknown");
-                              String date=tx.optString("created_at","");
-                              if(transactionText.length()>0) transactionText.append("\\n\\n");
-                              transactionText.append(kind).append(" — UGX ").append(money(tx.optDouble("amount",0)));
-                              transactionText.append("\\nStatus: ").append(status);
-                              if(!date.isEmpty()) transactionText.append("\\nDate: ").append(date);
-                              LinearLayout row=new LinearLayout(this);
-                              row.setGravity(Gravity.CENTER_VERTICAL);
-                              row.setPadding(0,dp(10),0,dp(10));
-                              TextView txIcon=label(kind.equals("Payout")?"↗":"↙",22,orange,true);
-                              txIcon.setGravity(Gravity.CENTER);
-                              txIcon.setBackground(rounded(Color.rgb(255,230,207),12,Color.TRANSPARENT));
-                              row.addView(txIcon,new LinearLayout.LayoutParams(dp(48),dp(48)));
-                              LinearLayout txInfo=column(); txInfo.setPadding(dp(10),0,dp(6),0);
-                              txInfo.addView(label(kind,14,white,true)); gap(txInfo,3);
-                              txInfo.addView(label(status+(date.isEmpty()?"":" · "+date),11,muted,false));
-                              row.addView(txInfo,new LinearLayout.LayoutParams(0,-2,1));
-                              row.addView(label("UGX "+money(tx.optDouble("amount",0)),13,orange,true));
-                              recentPanel.addView(row);
-                              if(shown<4 && ti<transactions.length()-1){ View divider=new View(this); divider.setBackgroundColor(border); recentPanel.addView(divider,new LinearLayout.LayoutParams(-1,dp(1))); }
-                              shown++;
-                          }
-                          transactionListHolder[0]=transactionText.length()==0
-                              ? "No payout or withdrawal transaction records were returned for this account."
-                              : transactionText.toString();
-                          if(shown==0){ gap(recentPanel,8); recentPanel.addView(label("No payout or withdrawal transactions yet.",13,muted,false)); }
-                          LinearLayout.LayoutParams recentParams = new LinearLayout.LayoutParams(-1,-2);
-                          recentParams.bottomMargin = dp(14);
-                          content.addView(recentPanel,recentParams);
-                          card("Artist package",packageLabel.toUpperCase(Locale.US)+"\nYour active package and expiry are controlled by the NileSoniQ payment backend.");
-                          card("Song submissions",songSummary);
-                          card("Earnings & withdrawals",earnings);
-                          if(artistRaw.startsWith("ERROR") || dashboardRaw.startsWith("ERROR") || payoutsRaw.startsWith("ERROR") || withdrawalsRaw.startsWith("ERROR") || packageRaw.startsWith("ERROR")) {
-                              card("Data access note","Some records could not be loaded. Check the API permissions and actual table fields before relying on the figures. No withdrawal was submitted or changed.");
-                          }
-                          action("▣  Withdraw",this::withdrawalScreen);
-                          action("Upgrade Artist Package",this::packageUpgradeScreen);
-                          action("🚀  Boost Your Songs",this::boostScreen);
-                          action("＋  Post About Your Song",this::createArtistPostScreen);
-                          action("Upload a song in the app",this::songUploadScreen);
-                          action("Refresh Artist Dashboard",this::artistDashboard);
-                          action("Back to Profile",() -> screen("Profile"));
-                      });
+                          JSONArray artistRows=dataArray(responses[0]);
+                          String artistId=userId;
+                          JSONObject artistRow=artistRows.optJSONObject(0);
+                          if(artistRow!=null && !artistRow.optString("id","").trim().isEmpty()) artistId=artistRow.optString("id").trim();
+                          final String resolvedArtistId=artistId;
+                          final JSONObject resolvedArtist=artistRow;
 
-                      } catch (Throwable dashboardError) {
-                          Log.e("NileSoniQ", "Artist dashboard loading failed", dashboardError);
+                          JSONObject envelope=null, data=null, statsData=null, packageData=null;
+                          try { envelope=new JSONObject(responses[1]); data=envelope.optJSONObject("data"); statsData=data==null?null:data.optJSONObject("stats"); } catch(Exception ignored) {}
+                          final JSONArray songs=data==null||data.optJSONArray("songs")==null?new JSONArray():data.optJSONArray("songs");
+                          JSONArray payouts=dataArray(responses[2]);
+                          JSONArray withdrawals=dataArray(responses[3]);
+                          try { packageData=new JSONObject(responses[4]); } catch(Exception ignored) {}
+                          String pc=packageData==null?"free":packageData.optString("packageCode","free").trim().toLowerCase(Locale.US);
+                          final String packageCode=pc.isEmpty()?"free":pc;
+                          final int withdrawalMinimum=packageCode.equals("star")?1000:packageCode.equals("hit_maker")?3000:packageCode.equals("hustler")?5000:packageCode.equals("premium")?7000:10000;
+
+                          int approved=0,pending=0,rejected=0,pendingWithdrawals=0;
+                          long plays=0,approvedPlays=0;
+                          for(int i=0;i<songs.length();i++){
+                              JSONObject song=songs.optJSONObject(i); if(song==null)continue;
+                              String status=song.optString("review_status","").toLowerCase(Locale.US);
+                              boolean ok=song.optBoolean("approved",false)||status.equals("approved");
+                              if(ok){approved++;approvedPlays+=Math.max(0,song.optLong("plays",0));}
+                              else if(status.equals("rejected"))rejected++;
+                              else pending++;
+                              plays+=Math.max(0,song.optLong("plays",0));
+                          }
+                          double earnings=statsData==null?0:Math.max(0,statsData.optDouble("earnings",0));
+                          double balance=statsData==null?0:Math.max(0,statsData.optDouble("availableBalance",0));
+                          double withdrawn=statsData==null?0:Math.max(0,statsData.optDouble("amountWithdrawn",0));
+                          if(statsData!=null){plays=statsData.optLong("totalPlays",plays);approvedPlays=statsData.optLong("approvedPlays",approvedPlays);}
+                          for(int i=0;i<withdrawals.length();i++){JSONObject w=withdrawals.optJSONObject(i);if(w!=null){String st=w.optString("status","").toLowerCase(Locale.US);if(st.equals("pending")||st.equals("processing"))pendingWithdrawals++;}}
+
+                          final long totalPlays=plays, eligiblePlays=approvedPlays;
+                          final int approvedCount=approved,pendingCount=pending,rejectedCount=rejected,pendingWithdrawalCount=pendingWithdrawals;
+                          final double totalEarnings=earnings,availableBalance=balance,paidAmount=withdrawn;
+                          final String packageLabel=packageCode.replace('_',' ');
+                          final String songSummary="Total songs: "+songs.length()+"\nApproved: "+approvedCount+"\nPending review: "+pendingCount+"\nRejected: "+rejectedCount+"\nRecorded plays: "+totalPlays+"\nApproved-song plays: "+eligiblePlays;
+                          final String earningsSummary="Package: "+packageLabel+"\nEstimated artist net earnings: UGX "+money(totalEarnings)+"\nAvailable balance: UGX "+money(availableBalance)+"\nAmount recorded as paid: UGX "+money(paidAmount)+"\nPending withdrawals: "+pendingWithdrawalCount+"\nMinimum withdrawal: UGX "+money(withdrawalMinimum);
                           runOnUiThread(() -> {
-                              if (isFinishing() || !"Profile".equals(tab)) return;
+                              if(isFinishing()||signedInUser==null||!"Profile".equals(tab))return;
+                              if(resolvedArtist!=null){
+                                  try{
+                                      signedInUser.put("artist_id",resolvedArtist.optString("id",resolvedArtistId));
+                                      signedInUser.put("artist_name",resolvedArtist.optString("name",artistName));
+                                      signedInUser.put("name",resolvedArtist.optString("name",artistName));
+                                      signedInUser.put("bio",resolvedArtist.optString("bio",""));
+                                      signedInUser.put("location",resolvedArtist.optString("location","Uganda"));
+                                      signedInUser.put("avatar_url",resolvedArtist.optString("avatar_url",""));
+                                  }catch(Exception ignored){}
+                              }
                               content.removeAllViews();
-                              heading("Artist Dashboard", "We could not load your account data.");
-                              card("Temporary loading problem", "Your account has not been changed. Check your connection and try again.");
-                              action("Retry dashboard", this::artistDashboard);
-                              action("Back to Profile", () -> screen("Profile"));
+                              currentPackageCode=packageCode;
+                              currentWithdrawalMinimum=withdrawalMinimum;
+
+                              LinearLayout header=new LinearLayout(this);
+                              header.setGravity(Gravity.CENTER_VERTICAL);
+                              header.addView(label("ARTIST WORKSPACE",11,orange,true),new LinearLayout.LayoutParams(0,-2,1));
+                              TextView refresh=label("↻  Refresh",13,orange,true);
+                              refresh.setPadding(dp(10),dp(8),dp(10),dp(8));
+                              refresh.setBackground(rounded(panel,20,border));
+                              refresh.setOnClickListener(v->artistDashboard());
+                              header.addView(refresh);
+                              content.addView(header);
+                              gap(content,8);
+
+                              String displayName=resolvedArtist==null?artistName:resolvedArtist.optString("name",artistName);
+                              addArtistProfile(displayName.isEmpty()?email:displayName,email);
+                              gap(content,8);
+
+                              LinearLayout profileActions=new LinearLayout(this);
+                              profileActions.setGravity(Gravity.CENTER_VERTICAL);
+                              TextView edit=label("✎  Edit profile",12,orange,true);
+                              edit.setPadding(dp(12),dp(10),dp(12),dp(10));
+                              edit.setBackground(rounded(panel,12,border));
+                              edit.setOnClickListener(v->editArtistProfile());
+                              profileActions.addView(edit,new LinearLayout.LayoutParams(0,-2,1));
+                              View actionGap=new View(this);
+                              profileActions.addView(actionGap,new LinearLayout.LayoutParams(dp(8),1));
+                              TextView settings=label("⚙  Settings",12,orange,true);
+                              settings.setPadding(dp(12),dp(10),dp(12),dp(10));
+                              settings.setGravity(Gravity.CENTER);
+                              settings.setBackground(rounded(panel,12,border));
+                              settings.setOnClickListener(v->artistSettings());
+                              profileActions.addView(settings,new LinearLayout.LayoutParams(0,-2,1));
+                              View notice=new View(this);
+                              profileActions.addView(notice,new LinearLayout.LayoutParams(dp(8),1));
+                              TextView alerts=label("♧  Updates",12,orange,true);
+                              alerts.setPadding(dp(12),dp(10),dp(12),dp(10));
+                              alerts.setBackground(rounded(panel,12,border));
+                              alerts.setOnClickListener(v->artistNotifications(songSummary,earningsSummary,payouts,withdrawals,songs));
+                              profileActions.addView(alerts,new LinearLayout.LayoutParams(0,-2,1));
+                              LinearLayout.LayoutParams pa=new LinearLayout.LayoutParams(-1,-2);pa.bottomMargin=dp(14);content.addView(profileActions,pa);
+
+                              LinearLayout packagePanel=column();
+                              packagePanel.setPadding(dp(15),dp(14),dp(15),dp(14));
+                              packagePanel.setBackground(rounded(Color.rgb(38,30,25),16,orange));
+                              LinearLayout packageTop=new LinearLayout(this);packageTop.setGravity(Gravity.CENTER_VERTICAL);
+                              packageTop.addView(label("YOUR ARTIST PLAN",10,Color.rgb(255,195,135),true),new LinearLayout.LayoutParams(0,-2,1));
+                              TextView active=label(packageLabel.toUpperCase(Locale.US),11,Color.WHITE,true);
+                              active.setPadding(dp(10),dp(6),dp(10),dp(6));active.setBackground(rounded(Color.rgb(91,55,31),18,Color.TRANSPARENT));
+                              packageTop.addView(active);packagePanel.addView(packageTop);gap(packagePanel,7);
+                              packagePanel.addView(label("Grow your reach with more uploads and artist benefits.",13,Color.WHITE,false));
+                              TextView upgrade=label("Explore package upgrades  →",13,Color.rgb(255,195,135),true);
+                              upgrade.setPadding(0,dp(12),0,0);upgrade.setOnClickListener(v->packageUpgradeScreen());packagePanel.addView(upgrade);
+                              LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.bottomMargin=dp(16);content.addView(packagePanel,pp);
+
+                              sectionTitle("YOUR PERFORMANCE");
+                              LinearLayout metrics=new LinearLayout(this);metrics.setOrientation(LinearLayout.VERTICAL);
+                              LinearLayout metricRow1=new LinearLayout(this);metricRow1.setOrientation(LinearLayout.HORIZONTAL);
+                              metricRow1.addView(statCard("Total Plays",String.valueOf(totalPlays),false),new LinearLayout.LayoutParams(0,dp(104),1));
+                              LinearLayout.LayoutParams mg=new LinearLayout.LayoutParams(0,dp(104),1);mg.leftMargin=dp(9);
+                              metricRow1.addView(statCard("Total Earnings","UGX "+money(totalEarnings),true),mg);
+                              LinearLayout metricRow2=new LinearLayout(this);metricRow2.setOrientation(LinearLayout.HORIZONTAL);
+                              LinearLayout.LayoutParams mrp=new LinearLayout.LayoutParams(-1,-2);mrp.bottomMargin=dp(9);metrics.addView(metricRow1,mrp);
+                              metricRow2.addView(statCard("Available Balance","UGX "+money(availableBalance),false),new LinearLayout.LayoutParams(0,dp(104),1));
+                              LinearLayout.LayoutParams mg2=new LinearLayout.LayoutParams(0,dp(104),1);mg2.leftMargin=dp(9);
+                              metricRow2.addView(statCard("My Songs",String.valueOf(songs.length()),false),mg2);
+                              metrics.addView(metricRow2);
+                              LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2);mp.bottomMargin=dp(17);content.addView(metrics,mp);
+
+                              sectionTitle("QUICK ACTIONS");
+                              LinearLayout quick=column();quick.setBackground(rounded(panel,16,border));quick.setPadding(dp(12),dp(5),dp(12),dp(5));
+                              addDashboardAction(quick,"＋","Upload a song","Add a new release to your catalogue",this::songUploadScreen);
+                              addDashboardAction(quick,"↗","Withdraw earnings","Request a payout from your available balance",this::withdrawalScreen);
+                              addDashboardAction(quick,"✦","Promote your music","Boost a song and reach more listeners",this::boostScreen);
+                              addDashboardAction(quick,"▤","Community posts","Share updates with your listeners",this::createArtistPostScreen);
+                              addDashboardAction(quick,"☷","My posts and messages","Manage posts and artist conversations",this::myArtistPosts);
+                              LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(-1,-2);qp.bottomMargin=dp(17);content.addView(quick,qp);
+
+                              sectionTitle("RELEASE OVERVIEW");
+                              LinearLayout release=column();release.setBackground(rounded(panel,16,border));release.setPadding(dp(15),dp(14),dp(15),dp(14));
+                              TextView releaseTotal=label(songs.length()+" songs in your catalogue",15,white,true);release.addView(releaseTotal);gap(release,12);
+                              addDashboardStatus(release,"Approved",approvedCount,orange);
+                              addDashboardStatus(release,"Pending review",pendingCount,muted);
+                              addDashboardStatus(release,"Needs attention",rejectedCount,Color.rgb(225,105,90));
+                              TextView songDetails=label("View detailed song and play statistics  →",12,orange,true);
+                              songDetails.setPadding(0,dp(12),0,dp(2));songDetails.setOnClickListener(v->dashboardPlaysStats(songs,totalPlays,approvedCount,pendingCount,rejectedCount));release.addView(songDetails);
+                              LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(17);content.addView(release,rp);
+
+                              sectionTitle("RECENT RELEASES");
+                              LinearLayout songPanel=column();songPanel.setBackground(rounded(panel,16,border));songPanel.setPadding(dp(14),dp(10),dp(14),dp(10));
+                              int shownSongs=0;
+                              for(int i=0;i<songs.length()&&shownSongs<4;i++){
+                                  JSONObject song=songs.optJSONObject(i);if(song==null)continue;
+                                  String songTitle=song.optString("title","Untitled release");
+                                  String status=song.optString("review_status","pending");
+                                  boolean ok=song.optBoolean("approved",false)||"approved".equalsIgnoreCase(status);
+                                  String statusLabel=ok?"APPROVED":("rejected".equalsIgnoreCase(status)?"REJECTED":"IN REVIEW");
+                                  LinearLayout songRow=new LinearLayout(this);songRow.setGravity(Gravity.CENTER_VERTICAL);songRow.setPadding(0,dp(10),0,dp(10));
+                                  TextView musicIcon=label("♫",20,orange,true);musicIcon.setGravity(Gravity.CENTER);musicIcon.setBackground(rounded(Color.rgb(55,39,29),12,Color.TRANSPARENT));
+                                  songRow.addView(musicIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+                                  LinearLayout songInfo=column();songInfo.setPadding(dp(11),0,dp(6),0);songInfo.addView(label(songTitle,13,white,true));gap(songInfo,3);
+                                  songInfo.addView(label(statusLabel+"  ·  "+song.optLong("plays",0)+" plays",10,muted,true));
+                                  songRow.addView(songInfo,new LinearLayout.LayoutParams(0,-2,1));
+                                  songRow.addView(label("›",24,orange,true));
+                                  songPanel.addView(songRow);
+                                  if(shownSongs<3&&i<songs.length()-1){View line=new View(this);line.setBackgroundColor(border);songPanel.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
+                                  shownSongs++;
+                              }
+                              if(shownSongs==0)songPanel.addView(label("Your releases will appear here after you upload a song.",12,muted,false));
+                              TextView allSongs=label("Open song management  →",12,orange,true);allSongs.setPadding(0,dp(12),0,dp(6));allSongs.setOnClickListener(v->dashboardDetail("Song submissions",songSummary));songPanel.addView(allSongs);
+                              LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.bottomMargin=dp(17);content.addView(songPanel,sp);
+
+                              sectionTitle("WALLET SNAPSHOT");
+                              LinearLayout wallet=column();wallet.setBackground(rounded(panel,16,border));wallet.setPadding(dp(15),dp(14),dp(15),dp(14));
+                              addWalletLine(wallet,"Available to withdraw","UGX "+money(availableBalance));
+                              addWalletLine(wallet,"Paid to date","UGX "+money(paidAmount));
+                              addWalletLine(wallet,"Pending requests",String.valueOf(pendingWithdrawalCount));
+                              addWalletLine(wallet,"Minimum withdrawal","UGX "+money(withdrawalMinimum));
+                              TextView walletLink=label("View wallet and withdrawal history  →",12,orange,true);walletLink.setPadding(0,dp(12),0,dp(2));walletLink.setOnClickListener(v->dashboardDetail("Earnings & withdrawals",earningsSummary));wallet.addView(walletLink);
+                              LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(-1,-2);wp.bottomMargin=dp(17);content.addView(wallet,wp);
+
+                              sectionTitle("RECENT TRANSACTIONS");
+                              LinearLayout transactionsPanel=column();transactionsPanel.setBackground(rounded(panel,16,border));transactionsPanel.setPadding(dp(14),dp(10),dp(14),dp(10));
+                              int txShown=0;
+                              for(int i=0;i<payouts.length()&&txShown<3;i++){
+                                  JSONObject tx=payouts.optJSONObject(i);if(tx==null)continue;
+                                  addTransactionRow(transactionsPanel,"Payout",tx);txShown++;
+                              }
+                              for(int i=0;i<withdrawals.length()&&txShown<3;i++){
+                                  JSONObject tx=withdrawals.optJSONObject(i);if(tx==null)continue;
+                                  addTransactionRow(transactionsPanel,"Withdrawal",tx);txShown++;
+                              }
+                              if(txShown==0)transactionsPanel.addView(label("No payout or withdrawal transactions yet.",12,muted,false));
+                              TextView txLink=label("See transaction details  →",12,orange,true);txLink.setPadding(0,dp(10),0,dp(5));
+                              txLink.setOnClickListener(v->dashboardDetail("Recent Transactions",earningsSummary));transactionsPanel.addView(txLink);
+                              content.addView(transactionsPanel);
+
+                              if(responses[0].startsWith("ERROR")||responses[1].startsWith("ERROR")||responses[2].startsWith("ERROR")||responses[3].startsWith("ERROR")||responses[4].startsWith("ERROR")){
+                                  gap(content,12);card("Some information is unavailable","A section could not be refreshed. Your account is unchanged; check your connection and try again.");
+                              }
+                              gap(content,18);
+                          });
+                      } catch(Throwable error) {
+                          Log.e("NileSoniQ","Artist studio loading failed",error);
+                          runOnUiThread(()->{
+                              if(isFinishing()||!"Profile".equals(tab))return;
+                              content.removeAllViews();
+                              heading("Artist Studio","We could not refresh your dashboard.");
+                              card("Your account is safe","No profile, song, or payment records were changed.");
+                              action("Try again",this::artistDashboard);
+                              action("Back to Profile",()->screen("Profile"));
                           });
                       }
                   }).start();
+              }
+
+              private void sectionTitle(String title) {
+                  TextView t=label(title,11,muted,true);
+                  t.setLetterSpacing(0.08f);
+                  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+                  p.bottomMargin=dp(9);
+                  content.addView(t,p);
+              }
+
+              private void addDashboardAction(LinearLayout parent,String iconText,String title,String subtitle,Runnable actionRun) {
+                  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(2),dp(12),dp(2),dp(12));
+                  TextView iconView=label(iconText,19,orange,true);iconView.setGravity(Gravity.CENTER);iconView.setBackground(rounded(Color.rgb(55,39,29),12,Color.TRANSPARENT));
+                  row.addView(iconView,new LinearLayout.LayoutParams(dp(42),dp(42)));
+                  LinearLayout info=column();info.setPadding(dp(11),0,dp(5),0);info.addView(label(title,13,white,true));gap(info,3);info.addView(label(subtitle,10,muted,false));
+                  row.addView(info,new LinearLayout.LayoutParams(0,-2,1));row.addView(label("›",23,orange,true));
+                  row.setOnClickListener(v->{try{actionRun.run();}catch(Exception e){Toast.makeText(this,"Please try again.",Toast.LENGTH_SHORT).show();}});
+                  parent.addView(row);
+                  View divider=new View(this);divider.setBackgroundColor(border);parent.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+              }
+
+              private void addDashboardStatus(LinearLayout parent,String title,int count,int color) {
+                  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView dot=label("●",12,color,true);row.addView(dot);
+                  TextView name=label(title,12,muted,false);LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,-2,1);np.leftMargin=dp(8);row.addView(name,np);
+                  row.addView(label(String.valueOf(count),13,white,true));
+                  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);parent.addView(row,p);
+              }
+
+              private void addWalletLine(LinearLayout parent,String title,String value) {
+                  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+                  row.addView(label(title,12,muted,false),new LinearLayout.LayoutParams(0,-2,1));
+                  row.addView(label(value,13,white,true));
+                  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);parent.addView(row,p);
+              }
+
+              private void addTransactionRow(LinearLayout parent,String kind,JSONObject tx) {
+                  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(9),0,dp(9));
+                  TextView mark=label(kind.equals("Payout")?"↗":"↙",17,orange,true);mark.setGravity(Gravity.CENTER);mark.setBackground(rounded(Color.rgb(55,39,29),11,Color.TRANSPARENT));
+                  row.addView(mark,new LinearLayout.LayoutParams(dp(38),dp(38)));
+                  LinearLayout details=column();details.setPadding(dp(10),0,dp(5),0);
+                  details.addView(label(kind,12,white,true));gap(details,3);
+                  details.addView(label(tx.optString("status","Unknown")+"  ·  "+tx.optString("created_at",""),10,muted,false));
+                  row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+                  row.addView(label("UGX "+money(tx.optDouble("amount",0)),12,orange,true));
+                  parent.addView(row);
+                  View line=new View(this);line.setBackgroundColor(border);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
               }
 
               private void packageUpgradeScreen() {
